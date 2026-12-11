@@ -41,7 +41,8 @@ flag.
 
 - **Platforms.** Linux (x86_64, arm64), macOS on Apple Silicon and Windows x86_64.
   `uv run python scripts/setup/check_env.py` checks the set-up (`--json` for a JSON report) and prints
-  the set-up command for the OS. torch is the CUDA 12.8 build on Linux, CPU only on macOS (EMR never
+  the set-up command for the OS. torch is the CUDA 12.8 build on Linux x86_64, the CPU build on Linux
+  arm64 (edge boards such as Jetson Orin, Orange Pi and Raspberry Pi 64-bit), CPU only on macOS (EMR never
   uses MPS: float64) and the CPU build by default on Windows; the CUDA opt-in on Windows is in
   `docs/INSTALL.md` ("Windows with an NVIDIA GPU"). Linux only: core pinning (`--cores` and `taskset`;
   elsewhere processes run unpinned), `hoi_compare.py --memory-max` and the converters in `scripts/data/`. On Windows without the symlink privilege, `fetch_assets.py --link-from` makes

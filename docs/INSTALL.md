@@ -11,12 +11,13 @@
 
 | OS | CPU | torch installed by `uv sync` |
 |---|---|---|
-| Linux | x86_64, arm64 | 2.11.0+cu128, the CUDA 12.8 build; it runs on the CPU when there is no NVIDIA GPU |
+| Linux | x86_64 | 2.11.0+cu128, the CUDA 12.8 build; it runs on the CPU when there is no NVIDIA GPU |
+| Linux | arm64 (`aarch64`, e.g. Jetson Orin, Orange Pi, Raspberry Pi 64-bit) | 2.11.0+cpu, CPU-only build (avoids ~3-4 GB CUDA wheels and Tegra driver mismatches) |
 | macOS | Apple Silicon (arm64) | 2.11.0, CPU only. EMR does not use Apple's MPS: it computes in float64, which MPS does not support |
 | Windows | x86_64 | 2.11.0, the CPU build; the CUDA build is an opt-in ([Windows with an NVIDIA GPU](#windows-with-an-nvidia-gpu)) |
 
-Intel Macs and Windows on ARM are not supported: JAX and torch publish no wheels for them. `uv lock`
-checks that the lock installs on Linux x86_64, macOS arm64 and Windows x86_64.
+Intel Macs, 32-bit ARM Linux (`armv7l`), and Windows on ARM are not supported: JAX and torch publish no wheels for them.
+`uv lock` checks that the lock installs on Linux x86_64, Linux arm64, macOS arm64, and Windows x86_64.
 
 ## Environment
 

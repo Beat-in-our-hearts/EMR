@@ -170,6 +170,12 @@ def _cuda_check(env: Environment, cuda_build: bool, available: bool) -> Check | 
             "an NVIDIA GPU is present but torch cannot use it: check that the driver supports CUDA 12.8 (nvidia-smi "
             "shows the highest CUDA version it supports)",
         )
+    if env.system == "Linux" and _arch(env) == "arm64":
+        return (
+            Check("cuda", "ok", "NVIDIA GPU present, torch is the CPU build (the Linux arm64 default)")
+            if (env.gpus and not cuda_build)
+            else None
+        )
     if env.system != "Windows":
         return (
             Check("cuda", "warn", f"an NVIDIA GPU is present but torch is the CPU build: run {SYNC}")
@@ -272,6 +278,8 @@ def setup_lines(env: Environment) -> list[str]:
     if (env.system, _arch(env)) not in SUPPORTED:
         return [f"This platform is not supported: use {SUPPORTED_TEXT}."]
     if env.system == "Linux":
+        if _arch(env) == "arm64":
+            return [SYNC, "torch 2.11.0+cpu: CPU build (the Linux arm64 default for edge devices)."]
         return [SYNC, "torch 2.11.0+cu128: preprocessing and video rendering use an NVIDIA GPU when there is one."]
     if env.system == "Darwin":
         return [SYNC, "torch 2.11.0, CPU only (fixed on macOS)."]

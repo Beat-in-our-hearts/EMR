@@ -80,9 +80,15 @@ def test_linux_with_a_gpu_uses_cuda_torch(monkeypatch, capsys):
 
 
 def test_linux_arm64_is_supported(monkeypatch, capsys):
-    code, out = run(monkeypatch, capsys, make_env(machine="aarch64"))
+    code, out = run(monkeypatch, capsys, make_env(machine="aarch64", cuda=None))
     assert code == 0
     assert rows(out)["platform"] == ("ok", "Linux arm64")
+    assert "cuda" not in rows(out)
+    assert "torch 2.11.0+cpu" in setup_section(out, "Linux")
+
+    code, out = run(monkeypatch, capsys, make_env(machine="aarch64", gpus=[GPU], cuda=None))
+    assert code == 0
+    assert rows(out)["cuda"] == ("ok", "NVIDIA GPU present, torch is the CPU build (the Linux arm64 default)")
 
 
 def test_linux_gpu_that_torch_cannot_use_points_at_the_driver(monkeypatch, capsys):
