@@ -21,7 +21,12 @@
 
 </div>
 
-**EMR** is a CPU-only kinematic motion retargeting toolkit (Linux, macOS Apple Silicon, Windows) for **locomotion** (12 humanoids), **dexterous manipulation** (7 robot hands), **whole-body HOI** (5 humanoid-hand pairs), and **real-time streaming teleoperation**.
+**EMR** is a CPU-only kinematic motion retargeting toolkit for Linux, macOS (Apple Silicon), and Windows:
+
+- **Locomotion**: human body motion to 12 humanoids (SOMA / SMPL-X).
+- **Dexterous manipulation**: human hand-object interaction to 7 robot hands (MANO).
+- **Whole-body HOI**: whole-body + hands + object retargeting to 5 humanoid-hand pairs.
+- **Real-time streaming teleoperation**: causal frame-by-frame retargeting for 12 humanoids and 6 robot hands.
 
 ## News
 
