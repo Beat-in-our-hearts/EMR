@@ -48,8 +48,8 @@ def test_registry_points_to_existing_configs():
                                                  "engineai_pm01", "engineai_t800",
                                                  "unitree_g1_sharpa_wave", "unitree_g1_dex5", "unitree_h2_sharpa_wave",
                                                  "unitree_h2_dex5", "roboparty_rp1_rp_hand"]
-    assert params.implemented(params.TASKS) == ["dexterous", "locomotion", "hoi"]
-    assert params.implemented(params.HUMAN_MODELS) == ["mano", "smplx", "soma"]
+    assert params.implemented(params.TASKS) == ["dexterous", "locomotion", "hoi", "parkour"]
+    assert params.implemented(params.HUMAN_MODELS) == ["mano", "smplx", "soma", "parc"]
     assert not set(params.TODO_ROBOTS) & set(params.ROBOTS)
 
 
@@ -159,6 +159,15 @@ def test_locomotion_configs_are_registered():
 
     for (human, robot), rel in params.TASKS["locomotion"].configs.items():
         cfg = load_locomotion_config(human, robot)
+        assert cfg.human_model == human and cfg.robot == robot and cfg.path == rel
+        assert params.ROBOTS[robot].kind == "humanoid" and params.ROBOTS[robot].status == "implemented"
+
+
+def test_parkour_configs_are_registered():
+    from emr.tasks.parkour import load_parkour_config
+
+    for (human, robot), rel in params.TASKS["parkour"].configs.items():
+        cfg = load_parkour_config(human, robot)
         assert cfg.human_model == human and cfg.robot == robot and cfg.path == rel
         assert params.ROBOTS[robot].kind == "humanoid" and params.ROBOTS[robot].status == "implemented"
 

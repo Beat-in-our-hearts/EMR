@@ -75,6 +75,8 @@ _HUMANOIDS = (
     "engineai_pm01",
     "engineai_t800",
 )
+# humanoids with a tuned parkour config (configs/parkour/parc_to_<robot>.json); the others follow the same recipe
+_PARKOUR_HUMANOIDS = ("unitree_g1", "roboparty_rp1")
 ROBOTS: dict[str, RobotEntry] = {
     "sharpa_wave": RobotEntry(
         "hand",
@@ -294,6 +296,9 @@ HUMAN_MODELS: dict[str, HumanModelEntry] = {
     "smplx": HumanModelEntry("implemented", "body+hands", "body_models/smplx", "SMPL-X body with MANO hands"),
     "soma": HumanModelEntry("implemented", "body+hands", None, "SOMA body (NVIDIA SOMA-X) from .npz animations"),
     "bvh": HumanModelEntry("todo", "skeleton", None, "BVH motion capture skeletons"),
+    "parc": HumanModelEntry(
+        "implemented", "body", None, "PARC humanoid (15 rigid bodies) of PARC MS parkour clips with terrain"
+    ),
 }
 TASKS: dict[str, TaskEntry] = {
     "dexterous": TaskEntry(
@@ -313,6 +318,12 @@ TASKS: dict[str, TaskEntry] = {
         "emr.tasks.hoi",
         {},
         "whole-body human-object interaction with a dexterous hand on each wrist",
+    ),
+    "parkour": TaskEntry(
+        "implemented",
+        "emr.tasks.parkour",
+        {("parc", r): f"parkour/parc_to_{r}.json" for r in _PARKOUR_HUMANOIDS},
+        "terrain-aware humanoid parkour retargeting (global spatiotemporal trajectory optimization)",
     ),
 }
 DATASET_MANIFESTS: dict[str, str] = {"grab": "datasets/grab_manifest.json"}

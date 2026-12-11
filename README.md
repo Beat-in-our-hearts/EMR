@@ -27,9 +27,11 @@
 - **Dexterous manipulation**: human hand-object interaction to 7 robot hands (MANO).
 - **Whole-body HOI**: whole-body + hands + object retargeting to 5 humanoid-hand pairs.
 - **Real-time streaming teleoperation**: causal frame-by-frame retargeting for 12 humanoids and 6 robot hands.
+- **Parkour (experimental / init)**: terrain-aware humanoid parkour retargeting for Unitree G1 and RoboParty RP1 ([docs/PARKOUR.md](docs/PARKOUR.md)).
 
 ## News
 
+- **2026-12-11**: v0.2.2: init parkour (experimental) for Unitree G1 & RoboParty RP1 ([docs/PARKOUR.md](docs/PARKOUR.md)); known issues remain for upcoming fixes.
 - **2026-12-11**: EMR reached 100+ GitHub stars! Thank you all for the support and contributions.
 - **2026-12-10**: v0.2.1: `src/emr` layout, RP Hand teleop (#5), and loco/dex/HOI quality fixes.
 - **2026-12-09**: v0.2.0: faster solvers & evaluators (3-40x), BrainCo Revo2 & `--window-repair`.
@@ -57,10 +59,11 @@
 
 | Category | Models |
 |---|---|
-| Human models | SOMA (default for locomotion), SMPL-X with hands, MANO |
+| Human models | SOMA (default for locomotion), SMPL-X with hands, MANO, PARC (parkour, experimental) |
 | Humanoids (offline + teleop) | Unitree G1 / H2, Tien Kung 3.0, AgiBot X2 Ultra / A3, Booster K1 / T1, RoboParty RP1, LimX Oli, Fourier N1, EngineAI PM01 Edu / T800 |
 | Robot hands | SHARPA Wave, Unitree Dex5-1, Wuji Hand 2.2 (offline only), RoboParty RP Hand, Linker Hand L20 / O6, BrainCo Revo2 |
 | Whole-body HOI | G1 or H2 with SHARPA Wave / Dex5-1, RoboParty RP1 with RP Hand |
+| Parkour (experimental) | Unitree G1, RoboParty RP1 |
 
 <sub>Model sources, DoF details and upstream licences (including unspecified-licence vendor assets): [docs/ASSETS.md](docs/ASSETS.md). Pull requests adding new robots are welcome.</sub>
 
@@ -102,6 +105,7 @@ uv run python scripts/teleop/dexterous.py --synthetic --bimanual --robot unitree
 | [docs/INSTALL.md](docs/INSTALL.md) | Installation per OS, derived hand models, datasets |
 | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Offline retargeting, evaluation, rendering, Python API |
 | [docs/TELEOP.md](docs/TELEOP.md) | Causal streaming teleoperation (12 humanoids, 6 hands) |
+| [docs/PARKOUR.md](docs/PARKOUR.md) | Terrain-aware parkour retargeting (experimental / init) |
 | [docs/benchmarks/](docs/benchmarks/README.md) | Datasets, splits, metrics, speed protocol, baselines |
 | [docs/ASSETS.md](docs/ASSETS.md) | Robot assets, pinned commits, licences, shipped configs |
 

@@ -2,6 +2,62 @@
 
 All notable changes to EMR are documented in this file.
 
+## [0.2.2] - 2026-12-11
+
+**Init parkour (experimental).** Initial release of terrain-aware humanoid parkour retargeting as a standalone task
+(`emr.tasks.parkour`) for Unitree G1 and RoboParty RP1. Some known issues remain and will be fixed in upcoming
+releases (see *Known issues* below). Existing locomotion, dexterous, HOI and teleop tasks are unchanged.
+
+![Initial parkour retargeting (v0.2.2) on Unitree G1 (left) and RoboParty RP1 (right): high box vault, cross-slope run, quarter-pipe and back flip](docs/media/v022_parkour_init.gif)
+
+### Added
+
+- **Parkour task (`emr.tasks.parkour`, experimental / init)**:
+  - **Data & terrain**: PARC 15-body human model (`emr/human/parc.py`), safe restricted-unpickler loader for
+    `YaojieShen/hhtools_parkour_mocap` (`emr/datasets/parc_ms.py`, `scripts/data/parkour/download_parkour_mocap.py`),
+    exact heightfield signed distance, planar patch + curved-ramp slope-band segmentation, convex edges and
+    human-terrain misfit auditing (`emr/geometry/terrain.py`).
+  - **Foothold & contact planning (`scene.py`, `anchors.py`)**: position-only twist-free body frames (`frames.py`),
+    full visual-mesh envelope geometry (`robot_geom.py`), OmniRetarget-style 21-body + 48-terrain Laplacian
+    interaction mesh (`interaction_mesh.py`), ankle-housing / lower-shin SDF clearance in foothold search,
+    ankle-roll-feasible sole normal and per-corner heights on steep cross-slopes, $C^2$ quintic approach/release
+    contact envelopes, and whole-clip reach-aware root planning.
+  - **Global / long-window trajectory optimization (`traj_opt.py`, `solver.py`, `costs.py`, `engine.py`)**:
+    fast causal SQP warm-start followed by a block-banded Augmented-Lagrangian Gauss-Newton trajectory optimizer
+    (whole-clip up to 600 frames, overlapping sliding windows beyond) jointly solving 2nd-order acceleration +
+    3rd-order jerk smoothness, stance zero-slip coupling, free-radius foothold co-optimization, swept-midpoint
+    terrain clearance, mutual terrain-edge-in-hull clearance, capsule self-collision, joint limits and dense
+    visual-mesh polish.
+  - **Robot configs, CLIs & visualization**: `configs/parkour/parc_to_{unitree_g1,roboparty_rp1}.json`,
+    `scripts/{retarget,eval,visualize}/parkour.py`, and `emr/vis/parkour.py`.
+  - **Evaluation (`emr/eval/parkour.py`)**: independent dense MuJoCo visual-mesh penetration, mutual edge-in-hull
+    and swept penetration, semantic patch/anchor/normal contact accuracy, sole alignment & stance drift, body
+    tracking & continuity, foothold diagnostics, smoothness/jitter, and touch-down snapping diagnostics
+    (`snapping_metrics`).
+  - **Initial results (10 showcase clips / 5 unseen held-out clips, pooled G1 & RP1)**:
+    - Velocity-reversal frames: `2.3% / 2.4%` showcase (`3.7% / 2.6%` held-out); joint accel RMS `5.6 / 5.7` rad/s²
+      (`6.0 / 6.3` held-out).
+    - Touch-down foot accel vs human p50: `0.90x / 0.95x` showcase (`0.81x / 0.85x` held-out), jerk p95
+      `1,247 / 1,388` m/s³ (human ~1,680).
+    - Slope foot-vs-pelvis yaw p90: `21.4° / 25.6°` showcase (`23.0° / 28.0°` held-out), `0` wall foot anchors.
+    - Max dense-mesh / mutual / swept penetration: `≤ 0.69 mm` (G1) / `≤ 0.99 mm` (RP1); `0%` self-collision,
+      `0%` joint-limit violations, `0` frozen frames.
+    - Foot / hand semantic contact: `98.7% / 88.1%` (G1) and `99.1% / 99.4%` (RP1) on showcase (`98.0% / 80.8%`
+      and `98.5% / 82.2%` on held-out); stance drift p95 `0.4–0.5 mm`; body MPJPE `69.4 / 74.6 mm`.
+
+### Known issues (init parkour — planned for next release)
+
+- **Flip take-off lag**: global acceleration/jerk smoothing delays the back-flip take-off by ~3–4 frames
+  (root error peaks at ~258–262 mm at take-off, without penetration or pops).
+- **Edge-loaded soles on steep cross-slopes**: on 36° cross-slopes exceeding the robots' ±15° ankle-roll limit,
+  keeping a natural forward foot heading trades full sole flatness for ~28–34° edge-loaded sole tilt (zero
+  penetration, ~48–51% sole coverage).
+- **Held-out steep obstacle hand/root lag**: isolated held-out passages (e.g., G1 left hand hover / dismount lag
+  on `PKO009_13`, RP1 upright quarter-pipe mantle on `PKO015_04`) can reach ~131 mm pooled held-out root p95 error.
+- **Solve speed**: the global `traj_opt` per-frame `jacfwd` linearizations are currently slow on CPU (~1–2 FPS
+  under multi-process load); analytical / lighter Jacobians are planned next.
+- **Robot coverage**: only `unitree_g1` and `roboparty_rp1` ship in `0.2.2`; additional humanoids will follow.
+
 ## [0.2.1] - 2026-12-10
 
 ### Breaking

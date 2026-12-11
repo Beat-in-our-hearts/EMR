@@ -13,7 +13,7 @@ CONFIG_DIR: Path = PACKAGE_DIR / "configs"
 ASSETS_ENV, DATA_ENV, CACHE_ENV, OUTPUTS_ENV = "EMR_ASSETS_DIR", "EMR_DATA_DIR", "EMR_CACHE_DIR", "EMR_OUTPUTS_DIR"
 GRAB_ENV, ARCTIC_ENV, OAKINK2_ENV = "EMR_GRAB_DIR", "EMR_ARCTIC_DIR", "EMR_OAKINK2_DIR"
 MANO_ENV, BODY_MODELS_ENV, RAW_DATASETS, DATASETS = "EMR_MANO_DIR", "EMR_BODY_MODELS_DIR", "raw_datasets", "datasets"
-TASKS: tuple[str, ...] = ("locomotion", "dexterous", "hoi")
+TASKS: tuple[str, ...] = ("locomotion", "dexterous", "hoi", "parkour")
 
 
 def _root(env: str, default: str) -> Path:

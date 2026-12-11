@@ -1,0 +1,28 @@
+{
+  "name": "parc_to_roboparty_rp1",
+  "description": "PARC humanoid (15 bodies, PARC MS parkour clips with terrain) -> RoboParty RP1. Same four stages as the Unitree G1 config (tasks/parkour). RP1's waist has roll and yaw only, its hips are 25.5 cm apart (twice the scaled human's) and its hands are stubs without a palm on the wrist pitch link (surface stub: a hand bears on the side of its end or on its far end; the wrist pitch and yaw reach 70 deg, so one face alone cannot follow a forearm that stands on a box top).",
+  "human_model": "parc",
+  "robot": "roboparty_rp1",
+  "fps": 30,
+  "terrain_scale": "leg",
+  "links": {"pelvis": "base_link", "torso": "waist_yaw_link"},
+  "effectors": [
+    {"name": "left_foot", "kind": "foot", "human": "left_foot", "robot": ["left_ankle_roll_link"]},
+    {"name": "right_foot", "kind": "foot", "human": "right_foot", "robot": ["right_ankle_roll_link"]},
+    {"name": "left_hand", "kind": "hand", "human": "left_hand", "robot": ["left_wrist_pitch_link"], "surface": "stub"},
+    {"name": "right_hand", "kind": "hand", "human": "right_hand", "robot": ["right_wrist_pitch_link"], "surface": "stub"}
+  ],
+  "posture_joints": ["left_ankle_pitch_joint", "left_ankle_roll_joint", "right_ankle_pitch_joint", "right_ankle_roll_joint", "left_wrist_roll_joint", "left_wrist_yaw_joint", "left_wrist_pitch_joint", "right_wrist_roll_joint", "right_wrist_yaw_joint", "right_wrist_pitch_joint"],
+  "joint_limits": {"overrides": {}},
+  "self_collision": {
+    "capsules": "config:robots/collision/roboparty_rp1_capsules.yml",
+    "margin": 0.006,
+    "zero_pose_clearance": true,
+    "max_rows": 24
+  },
+  "scene": {},
+  "anchors": {},
+  "solver": {},
+  "weights": {},
+  "refine": {}
+}
