@@ -8,6 +8,7 @@ import math
 import sys
 from pathlib import Path
 
+from emr._platform import utf8_output
 from emr.paths import OUTPUTS_DIR, REPO_ROOT, resolve_repo_path, use_relative_warning_paths
 
 ROWS = [
@@ -179,6 +180,7 @@ def objective(clip_label: str, seq: str, runs: dict, args, cache: dict) -> dict:
 
 
 def main(argv: list[str] | None = None) -> None:
+    utf8_output()
     use_relative_warning_paths()
     p = argparse.ArgumentParser(description=__doc__)
     for flag, kw in (

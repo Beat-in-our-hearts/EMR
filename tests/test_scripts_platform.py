@@ -7,6 +7,7 @@ from __future__ import annotations
 import ast
 import errno
 import importlib.util
+import io
 import os
 import stat
 import subprocess
@@ -107,6 +108,22 @@ def test_eval_hoi_on_one_core_under_windows(monkeypatch, in_process):
 
     assert cli.main(["--run", "emr=hoi/x", "--clips", "c0", "c1", "--cores", "2", "--worker"]) == 0
     assert scored == [["c0", "c1"]]
+
+
+def test_eval_hoi_prints_its_arrows_to_a_cp1252_pipe(monkeypatch, tmp_path, in_process):
+    """The metric labels have arrows, which cp1252 (redirected output on Windows) lacks; the table is printed
+    before ``--out`` is written, so a failed print would lose the report too. No stored result is needed."""
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    load(monkeypatch, "retarget/hoi.py", "hoi")
+    cli = load(monkeypatch, "eval/hoi.py", "emr_test_eval_hoi")
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+    pipe = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", pipe)
+
+    assert cli.main(["--run", f"emr={tmp_path / 'run'}", "--clips", "hoi_tune4", "--out", str(tmp_path / "table")]) == 0
+    pipe.flush()
+    assert "↑" in pipe.buffer.getvalue().decode("utf-8")
+    assert "↑" in (tmp_path / "table.md").read_text(encoding="utf-8")
 
 
 @pytest.fixture
@@ -601,7 +618,20 @@ def linux_only(tree: ast.AST) -> list[int]:
     return sorted(set(lines))
 
 
-@pytest.mark.parametrize("check", [text_io_without_encoding, linux_only])
+def tables_without_utf8_output(tree: ast.AST) -> list[int]:
+    """Lines with result-table text that cp1252 lacks (a string with such characters, or the HOI ``markdown_table``,
+    whose labels have arrows) in a script that never calls ``utf8_output``."""
+    nodes = list(ast.walk(tree))
+    if any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "utf8_output" for n in nodes):
+        return []
+    lines = [n.lineno for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str)
+             and n.value.encode("cp1252", "ignore").decode("cp1252") != n.value]
+    lines += [n.lineno for n in nodes if isinstance(n, ast.ImportFrom)
+              and any(a.name == "markdown_table" for a in n.names)]
+    return sorted(set(lines))
+
+
+@pytest.mark.parametrize("check", [text_io_without_encoding, linux_only, tables_without_utf8_output])
 def test_cli_scripts_are_portable(check):
     found = {p.relative_to(paths.REPO_ROOT).as_posix(): check(ast.parse(p.read_text(encoding="utf-8")))
              for p in cli_scripts()}
@@ -620,6 +650,9 @@ def test_portability_checks_catch_the_old_calls():
                     "    pass\n")
     assert text_io_without_encoding(old) == [5, 7, 8]
     assert linux_only(old) == [1, 2, 3, 4]
+    table = "from emr.eval.hoi import markdown_table\nprint('Gap (mm) ↓')\n"
+    assert tables_without_utf8_output(ast.parse(table)) == [1, 2]
+    assert tables_without_utf8_output(ast.parse(table + "utf8_output()\n")) == []
 
 
 def test_fit_thumb_map_default_manifest_exists(monkeypatch):

@@ -2,6 +2,16 @@
 
 All notable changes to EMR are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **Windows: result tables in redirected output**. `scripts/retarget/dexterous.py`, `scripts/eval/compare_dexterous_runs.py`,
+  `scripts/eval/hoi.py` and `scripts/tools/profile_hoi.py` stopped with a `UnicodeEncodeError` at the `↑` / `↓` of
+  their tables when stdout was a file or a pipe (cp1252); the two HOI scripts print before they write `--out`, so the
+  report was lost too. Redirected stdout and stderr are now UTF-8 (`emr._platform.utf8_output`); terminals and
+  `PYTHONIOENCODING` are respected, and `PYTHONUTF8=1` is no longer needed.
+
 ## [0.2.1] - 2026-12-10
 
 ### Breaking

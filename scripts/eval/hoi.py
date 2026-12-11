@@ -27,7 +27,7 @@ import sys
 import time
 from pathlib import Path
 
-from emr._platform import pin_process_to_cores
+from emr._platform import pin_process_to_cores, utf8_output
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -129,6 +129,7 @@ def score(args: argparse.Namespace, entries: list) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     """Score the clips (here or in one pinned worker per core), then write the tables."""
+    utf8_output()
     args = parse_args(argv)
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "retarget"))
     from hoi import expand_clips, parse_cores, strip_args

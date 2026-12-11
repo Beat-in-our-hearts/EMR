@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ctypes
 import errno
+import io
 import os
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from emr._platform import (
     peak_rss_gb,
     pin_process_to_cores,
     pinned_command,
+    utf8_output,
 )
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX behaviour")
@@ -335,6 +337,65 @@ def test_ffmpeg_reads_the_entries(tmp_path):
     subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", "all.txt", "-c", "copy",
                     "all.mp4"], cwd=lists, check=True)
     assert (lists / "all.mp4").stat().st_size > 0
+
+
+# --------------------------------------------------------------------------- redirected output
+
+
+class Cp1252Stream(io.TextIOWrapper):
+    """A standard stream as Windows opens it for a file or a pipe (``terminal=False``): no arrows in cp1252."""
+
+    def __init__(self, errors: str = "strict", terminal: bool = False):
+        super().__init__(io.BytesIO(), encoding="cp1252", errors=errors, newline="\n")
+        self.terminal = terminal
+
+    def isatty(self) -> bool:
+        return self.terminal
+
+
+@pytest.fixture
+def streams(monkeypatch):
+    """Put the stand-ins in place of stdout and stderr."""
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+
+    def replace(**kwargs) -> tuple[Cp1252Stream, Cp1252Stream]:
+        out, err = Cp1252Stream(**kwargs), Cp1252Stream(errors="backslashreplace", **kwargs)
+        monkeypatch.setattr(sys, "stdout", out)
+        monkeypatch.setattr(sys, "stderr", err)
+        return out, err
+
+    return replace
+
+
+def test_utf8_output_writes_redirected_text_as_utf8(streams):
+    out, err = streams()
+    with pytest.raises(UnicodeEncodeError):
+        print("Gap (mm) ↓")
+    utf8_output()
+    for stream in (out, err):
+        print("Gap (mm) ↓", file=stream, flush=True)
+        assert stream.buffer.getvalue().decode("utf-8") == "Gap (mm) ↓\n"
+    assert (out.errors, err.errors) == ("strict", "backslashreplace")
+
+
+def test_utf8_output_keeps_a_terminal(streams):
+    out, err = streams(terminal=True)
+    utf8_output()
+    assert (out.encoding, err.encoding) == ("cp1252", "cp1252")
+
+
+def test_utf8_output_keeps_the_encoding_of_the_environment(monkeypatch, streams):
+    out, err = streams()
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252:replace")
+    utf8_output()
+    assert (out.encoding, err.encoding) == ("cp1252", "cp1252")
+
+
+def test_utf8_output_skips_streams_it_cannot_change(monkeypatch):
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    monkeypatch.setattr(sys, "stderr", None)  # pythonw.exe has no streams
+    utf8_output()
 
 
 # --------------------------------------------------------------------------- torch device

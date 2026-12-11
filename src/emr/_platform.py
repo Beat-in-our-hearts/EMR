@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import io
 import os
 import shutil
 import subprocess
@@ -207,6 +208,19 @@ def ffmpeg_concat_entry(path: Path, base: Path) -> str:
     return "file '" + Path(os.path.relpath(path, base)).as_posix().replace("'", "'\\''") + "'"
 
 
+def utf8_output() -> None:
+    """Write redirected stdout and stderr (a file or a pipe) as UTF-8, like the scripts' ``.md`` / ``.json`` files.
+    Windows encodes redirected output in the ANSI code page, where printing a character it lacks (the arrows of the
+    result tables in cp1252) raises ``UnicodeEncodeError``. Terminals, and an encoding set by ``PYTHONIOENCODING``,
+    stay as they are.
+    """
+    if os.environ.get("PYTHONIOENCODING"):
+        return
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
+
+
 def default_torch_device() -> str:
     """``"cuda"`` when torch sees a CUDA GPU, else ``"cpu"``. Apple's MPS is never chosen: EMR computes in float64,
     which MPS lacks, and keeps results equal to the CPU's up to rounding.
@@ -226,4 +240,5 @@ __all__ = [
     "pin_process_to_cores",
     "pinned_command",
     "remove_entry",
+    "utf8_output",
 ]

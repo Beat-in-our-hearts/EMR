@@ -21,6 +21,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+from emr._platform import utf8_output
 from emr.paths import (
     CONFIG_DIR,
     OUTPUTS_DIR,
@@ -452,6 +453,7 @@ def _typed_sets(obj, pairs: list[str]) -> dict:
 
 def main(argv: list[str] | None = None) -> None:
     """Retarget the selected clips and write the trajectories, per-clip metrics and the summary tables."""
+    utf8_output()
     use_relative_warning_paths()
     args = parse_args(argv)
     import numpy as np

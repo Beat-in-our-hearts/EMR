@@ -664,7 +664,7 @@ def main(argv: list[str] | None = None) -> int:
 
     torch.set_num_threads(1)
     from emr import paths
-    from emr._platform import peak_rss_gb
+    from emr._platform import peak_rss_gb, utf8_output
     from emr.datasets.hoi_clips import expand, load_hoi_clip
     from emr.eval.hoi import (
         build_context,
@@ -679,6 +679,7 @@ def main(argv: list[str] | None = None) -> int:
     from emr.tasks.hoi import HOIRetargeter
     from emr.tasks.hoi.floating import PARTS_SETTINGS
 
+    utf8_output()
     paths.use_relative_warning_paths()
     loadavg_start = list(os.getloadavg()) if hasattr(os, "getloadavg") else []
     core_tier = (

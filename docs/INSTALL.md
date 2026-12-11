@@ -71,11 +71,11 @@ either way.
   `derive_linker_hand.py` and `derive_revo2.py` link instead of copy.
   Windows creates symlinks only with Developer Mode on or as administrator; without that privilege a
   folder becomes a directory junction (a copy when the junction fails) and a file becomes a copy.
-- **Unicode output on Windows.** `scripts/retarget/dexterous.py` and `scripts/eval/compare_dexterous_runs.py`
-  print their result tables with `↑` and `↓`. When that output goes to a file or a pipe, Windows encodes
-  it in the ANSI code page, which has no arrows, and the script stops with a `UnicodeEncodeError`. Set
-  `PYTHONUTF8=1` first (PowerShell: `$env:PYTHONUTF8 = "1"`). The `.md` and `.json` files the scripts
-  write are UTF-8 on every OS.
+- **Unicode output on Windows.** The scripts that print result tables with `↑` and `↓`
+  (`scripts/retarget/dexterous.py`, `scripts/eval/compare_dexterous_runs.py`, `scripts/eval/hoi.py` and
+  `scripts/tools/profile_hoi.py`) write redirected output (a file or a pipe) as UTF-8, like their `.md` and
+  `.json` files; `PYTHONIOENCODING`, when set, still decides. Windows PowerShell 5.1 decodes a native command's
+  pipe in the console code page: run `[Console]::OutputEncoding = [Text.Encoding]::UTF8` first to keep the arrows.
 - **Linux only:** the dataset converters in `scripts/data/`.
 - Commands in these documents are written for bash. In PowerShell, set a variable with
   `$env:EMR_DATA_DIR = "../emr-data"` and write a multi-line command on one line.
