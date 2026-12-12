@@ -164,13 +164,23 @@ class ObjectSDFGrid:
 
     def union(self, signed_distance: Any) -> ObjectSDFGrid:
         """This grid united with another solid, given by its signed distance ``f(points [N, 3]) -> [N]`` (m, object
-        frame): the smaller of the two values at every node.
+        frame): the smaller of the two values at every node (evaluated in X slabs to bound peak memory).
         """
-        axes = [self.origin[i] + self.spacing * np.arange(n) for i, n in enumerate(self.values.shape)]
-        other = np.asarray(
-            signed_distance(np.stack(np.meshgrid(*axes, indexing="ij"), -1).reshape(-1, 3)), np.float32
-        ).reshape(self.values.shape)
-        return type(self)(origin=self.origin, spacing=self.spacing, values=np.minimum(self.values, other))
+        nx, ny, nz = self.values.shape
+        ax = self.origin[0] + self.spacing * np.arange(nx, dtype=np.float64)
+        ay = self.origin[1] + self.spacing * np.arange(ny, dtype=np.float64)
+        az = self.origin[2] + self.spacing * np.arange(nz, dtype=np.float64)
+        yy, zz = np.meshgrid(ay, az, indexing="ij")
+        yz = np.stack((yy.ravel(), zz.ravel()), axis=-1)
+        out = np.empty_like(self.values)
+        slab = max(1, min(16, max(1, 200_000 // max(1, ny * nz))))
+        for x0 in range(0, nx, slab):
+            x1 = min(x0 + slab, nx)
+            xs = np.repeat(ax[x0:x1], ny * nz)
+            pts = np.column_stack((xs, np.tile(yz, (x1 - x0, 1))))
+            other = np.asarray(signed_distance(pts), np.float32).reshape(x1 - x0, ny, nz)
+            out[x0:x1] = np.minimum(self.values[x0:x1], other)
+        return type(self)(origin=self.origin, spacing=self.spacing, values=out)
 
     @classmethod
     def _hash_path(cls, mesh: Any, cache_dir: Path, kw: dict[str, Any]) -> Path:
@@ -189,7 +199,7 @@ class ObjectSDFGrid:
 
         global _GRID_MEMO
         if fast_prep() and _GRID_MEMO is None:
-            _GRID_MEMO = Memo(limit=8)
+            _GRID_MEMO = Memo(limit=2)
         if path.is_file():
             return _GRID_MEMO.get(str(path.resolve()), lambda: cls._read(path)) if fast_prep() else cls._read(path)
         if fast_prep():

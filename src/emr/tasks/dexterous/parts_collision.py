@@ -13,9 +13,13 @@ from scipy.spatial import ConvexHull, cKDTree
 from emr.tasks.dexterous import model as M
 from emr.tasks.dexterous.object_parts import _merged_equations, reduced_part_planes
 
-import jax
-import jax.numpy as jnp
-import numpy as np
+from emr.solvers.jax_setup import configure_jax_env
+
+configure_jax_env()
+
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
+import numpy as np  # noqa: E402
 
 INSIDE_CHUNK, CHUNK, ROW_PENALTY = 100_000, 64, 1e7
 PART_BUCKETS = (32, 64)
@@ -368,7 +372,7 @@ def parts_sdf_grid(parts: Sequence[np.ndarray], cache_dir: Path | None, **kw: An
         + repr(sorted(kw.items())).encode()
     )
     path = Path(cache_dir) / f"parts_sdf_{h.hexdigest()[:20]}.npz"
-    _PARTS_GRID_MEMO = Memo(limit=8) if _PARTS_GRID_MEMO is None else _PARTS_GRID_MEMO
+    _PARTS_GRID_MEMO = Memo(limit=2) if _PARTS_GRID_MEMO is None else _PARTS_GRID_MEMO
     if path.is_file():
         return _PARTS_GRID_MEMO.get(str(path.resolve()), lambda: ObjectSDFGrid._read(path))
 

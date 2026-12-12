@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import gc
 import math
 import time
 from collections import deque
@@ -10,16 +11,18 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-import elastiqp.jax as eqp
-import jax
-import jax.numpy as jnp
-import numpy as np
-from frax.utils.rotation_utils import quat_wxyz_to_rmat, rmat_to_quat_wxyz
+from emr.solvers.jax_setup import configure_jax_env, enable_x64, trim_heap
 
-from emr.datasets.grab import MIRROR_X
-from emr.human.hand import PAD_NORMAL_RADIUS
-from emr.human.mano import ManoAdapter, resolve_mano_path
-from emr.human.regions import (
+configure_jax_env()
+
+import elastiqp.jax as eqp  # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
+import numpy as np  # noqa: E402
+
+from emr.geometry.convex_sdf import ConvexHullSDF  # noqa: E402
+from emr.human.hand import PAD_NORMAL_RADIUS  # noqa: E402
+from emr.human.regions import (  # noqa: E402
     BONES,
     FINGER_KEYPOINTS,
     FINGER_REGIONS,
@@ -31,20 +34,20 @@ from emr.human.regions import (
     TIP_KEYPOINTS,
     WRIST,
 )
-from emr.paths import REPO_ROOT
-from emr.robots.config import FUSED_SEGMENTS
-from emr.robots.humanoid import farthest_points
-from emr.solvers.jax_setup import configure_jax_env, enable_x64
-from emr.tasks.dexterous.bimanual import (
+from emr.paths import REPO_ROOT  # noqa: E402
+from emr.robots.config import FUSED_SEGMENTS, RobotConfig, resolve_config_path  # noqa: E402
+from emr.robots.humanoid import farthest_points  # noqa: E402
+from emr.robots.pad_geometry import finger_pairs, load_or_derive_hand_geometry  # noqa: E402
+from emr.robots.urdf_xml import URDFKinematics, aa_to_matrix_np  # noqa: E402
+from emr.tasks.dexterous.bimanual import (  # noqa: E402
     LEFT_NEGATED_JOINTS,
     ROBOT_LOCAL_MIRROR,
     _segment_distance,
 )
-from emr.tasks.dexterous.init import FUSED_HINGE, LONG_FINGERS, fused_rest_bends
-from emr.tasks.dexterous.thumb_map import ThumbAffineMap, default_thumb_map, thumb_joint_indices
-from emr.tasks.locomotion.constraints import segment_closest_points
-from emr.tasks.teleop.config import SHIPPED_DEXTEROUS_ROBOTS, DexterousTeleopConfig
-from emr.tasks.teleop.filters import (
+from emr.tasks.dexterous.init import FUSED_HINGE, LONG_FINGERS, fused_rest_bends  # noqa: E402
+from emr.tasks.dexterous.thumb_map import ThumbAffineMap, default_thumb_map, thumb_joint_indices  # noqa: E402
+from emr.tasks.teleop.config import SHIPPED_DEXTEROUS_ROBOTS, DexterousTeleopConfig  # noqa: E402
+from emr.tasks.teleop.filters import (  # noqa: E402
     FlatLayout,
     SE3KalmanParams,
     flat_euro_step_xp,
@@ -59,7 +62,7 @@ from emr.tasks.teleop.filters import (
     quat_mul_xp,
     quat_norm_xp,
 )
-from emr.tasks.teleop.types import (
+from emr.tasks.teleop.types import (  # noqa: E402
     CalibrationData,
     DexterousStepResult,
     HandInputMode,
@@ -69,7 +72,55 @@ from emr.tasks.teleop.types import (
     Pose,
 )
 
-configure_jax_env()
+MIRROR_X = np.diag([-1.0, 1.0, 1.0])
+
+
+def quat_wxyz_to_rmat(quat_wxyz: Any) -> jax.Array:
+    q = jnp.asarray(quat_wxyz)
+    q = q / jnp.linalg.norm(q)
+    w, x, y, z = q
+    return jnp.array(
+        [
+            [1 - 2 * y * y - 2 * z * z, 2 * x * y - 2 * z * w, 2 * x * z + 2 * y * w],
+            [2 * x * y + 2 * z * w, 1 - 2 * x * x - 2 * z * z, 2 * y * z - 2 * x * w],
+            [2 * x * z - 2 * y * w, 2 * y * z + 2 * x * w, 1 - 2 * x * x - 2 * y * y],
+        ]
+    )
+
+
+def rmat_to_quat_wxyz(R: Any) -> jax.Array:
+    R = jnp.asarray(R)
+    tr = R[0, 0] + R[1, 1] + R[2, 2]
+    ww = 1.0 + tr
+    xx = 1.0 + 2.0 * R[0, 0] - tr
+    yy = 1.0 + 2.0 * R[1, 1] - tr
+    zz = 1.0 + 2.0 * R[2, 2] - tr
+    wx, wy, wz = R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]
+    xy, xz, yz = R[0, 1] + R[1, 0], R[0, 2] + R[2, 0], R[1, 2] + R[2, 1]
+    quat = jnp.where(
+        (ww >= xx) & (ww >= yy) & (ww >= zz),
+        jnp.array([ww, wx, wy, wz]),
+        jnp.where(
+            (xx >= yy) & (xx >= zz),
+            jnp.array([wx, xx, xy, xz]),
+            jnp.where(yy >= zz, jnp.array([wy, xy, yy, yz]), jnp.array([wz, xz, yz, zz])),
+        ),
+    )
+    return quat / jnp.linalg.norm(quat)
+
+
+def segment_closest_points(a0: Any, a1: Any, b0: Any, b1: Any, eps: float = 1e-12) -> tuple[Any, Any]:
+    xp = jnp if isinstance(a0, jax.Array) else np
+    d1, d2, r = a1 - a0, b1 - b0, a0 - b0
+    a, e, f = xp.sum(d1 * d1, -1), xp.sum(d2 * d2, -1), xp.sum(d2 * r, -1)
+    c, b = xp.sum(d1 * r, -1), xp.sum(d1 * d2, -1)
+    denom = a * e - b * b
+    s = xp.where(denom > eps, xp.clip((b * f - c * e) / xp.where(denom > eps, denom, 1.0), 0.0, 1.0), 0.0)
+    s = xp.where(a > eps, xp.where(e > eps, s, xp.clip(-c / xp.where(a > eps, a, 1.0), 0.0, 1.0)), 0.0)
+    t = xp.where(e > eps, (b * s + f) / xp.where(e > eps, e, 1.0), 0.0)
+    tc = xp.clip(t, 0.0, 1.0)
+    s = xp.where((t != tc) & (a > eps), xp.clip((tc * b - c) / xp.where(a > eps, a, 1.0), 0.0, 1.0), s)
+    return a0 + s[..., None] * d1, b0 + tc[..., None] * d2
 
 _MM = 1000.0
 _SQRT_HALF = math.sqrt(0.5)
@@ -203,6 +254,106 @@ def teleop_unsupported_reason(robot: str) -> str | None:
     return None
 
 
+class _LiteRobotHand:
+    """Zero-torch pure-NumPy robot hand container used only during teleop kernel construction."""
+
+    def __init__(self, robot_name: str) -> None:
+        cfg = RobotConfig.load(resolve_config_path(robot_name))
+        kin = URDFKinematics.from_urdf(cfg.urdf_path, coupling=cfg.joint_coupling)
+        geom = load_or_derive_hand_geometry(cfg, kin)
+        self.config, self.kinematics, self.geometry, self.name = cfg, kin, geom, cfg.name
+        self.link_names, self.link_index = list(kin.link_names), dict(kin.link_index)
+        self.joint_names, self.joint_index = list(kin.joint_names), dict(kin.joint_index)
+        self.n_joints, self.dof = len(self.joint_names), 6 + len(self.joint_names)
+        self.pad_links = list(geom.pad_links)
+        self.pad_index = {link: f for f, link in enumerate(self.pad_links)}
+        self.region_pad_index = {
+            r: (None if link is None else self.pad_index[link]) for r, link in cfg.semantic_map.items()
+        }
+        self.abduction_sign = {
+            f: float(geom.abduction_sign[i]) for i, f in enumerate(FINGERS) if geom.abduction_sign[i] != 0
+        }
+        self.finger_pairs = [(FINGERS[a], FINGERS[b]) for a, b in finger_pairs()]
+        self.joint_coupling = {
+            j.name: (
+                (self.joint_index[j.coupling[0]], tuple(j.coupling[1]))
+                if j.coupling is not None
+                else (
+                    (self.joint_index[j.mimic[0]], (float(j.mimic[2]), float(j.mimic[1])))
+                    if j.mimic is not None
+                    else (self.joint_index[j.name], (0.0, 1.0))
+                )
+            )
+            for j in kin.joints
+            if j.type != "fixed"
+        }
+        self.abduction_joint_index = {
+            f: [self.joint_coupling[j][0] for j in c.abduction_joints] for f, c in cfg.fingers.items()
+        }
+        self.finger_joint_index = {
+            f: list(dict.fromkeys(self.joint_coupling[j][0] for j in c.joints)) for f, c in cfg.fingers.items()
+        }
+        self.capsule_segments = list(geom.capsule_segment)
+        self.palm_hull = ConvexHullSDF(geom.palm_hull_points, exact_outside=True)
+        if cfg.palm_hull_max_planes:
+            self.palm_hull = self.palm_hull.outer_approximation(int(cfg.palm_hull_max_planes))
+        self.palm_link_index = self.link_index[cfg.palm_link]
+        palm_caps = [
+            c
+            for c, seg in enumerate(self.capsule_segments)
+            if seg in cfg.palm_test_segments and geom.capsule_links[c] not in cfg.palm_test_exclude
+        ]
+        surface_owner = np.asarray(geom.surface_links)[geom.surface_link]
+        test_pts = [geom.surface_points[surface_owner == geom.capsule_links[c]] for c in palm_caps]
+        w_tp = max(len(t) for t in test_pts)
+        self.palm_test_points_local = np.stack(
+            [np.concatenate((t, np.repeat(t[:1], w_tp - len(t), axis=0))) for t in test_pts]
+        ).astype(np.float64)
+        self.palm_test_link_index = np.asarray([self.link_index[geom.capsule_links[c]] for c in palm_caps], np.int64)
+
+        distal = [cfg.fingers[f].segment_links["distal"] for f in FINGERS]
+        self._q_lo_np = kin.lower_np.astype(np.float64)
+        self._q_hi_np = kin.upper_np.astype(np.float64)
+        self._tip_link_np = np.asarray([self.link_index[l] for l in distal], np.int64)
+        self.tip_pad_index = np.asarray([self.pad_index[l] for l in distal], np.int64)
+        self.pad_link_index = np.asarray([self.link_index[l] for l in self.pad_links], np.int64)
+        self.capsule_link_index = np.asarray([self.link_index[l] for l in geom.capsule_links], np.int64)
+        self.capsule_p0 = np.asarray(geom.capsule_p0, np.float64)
+        self.capsule_p1 = np.asarray(geom.capsule_p1, np.float64)
+        self.capsule_radius = np.asarray(geom.capsule_radius, np.float64)
+        self._apex_np = np.asarray(geom.apex, np.float64)
+        self._belly_np = np.asarray(geom.belly, np.float64)
+        self.long_axis_local = np.asarray(geom.long_axis, np.float64)
+        groups = [
+            [
+                (ci, cj)
+                for ci in np.flatnonzero(geom.capsule_finger == a)
+                for cj in np.flatnonzero(geom.capsule_finger == b)
+            ]
+            for a, b in finger_pairs()
+        ]
+        w_g = max(len(g) for g in groups)
+        self.self_pairs = np.asarray(
+            [pair for g in groups for pair in g + g[:1] * (w_g - len(g))], np.int64
+        ).reshape(-1, 2)
+        self.self_pair_id = np.asarray([k_g for k_g in range(len(groups)) for _ in range(w_g)], np.int64)
+
+    def link_poses_np(self, q: np.ndarray) -> np.ndarray:
+        q = np.asarray(q, np.float64)
+        B = q.shape[0]
+        base = np.broadcast_to(np.eye(4, dtype=np.float64), (B, 4, 4)).copy()
+        base[:, :3, :3] = aa_to_matrix_np(q[:, 3:6])
+        base[:, :3, 3] = q[:, :3]
+        return self.kinematics.forward_numpy(q[:, 6:], base_T=base)
+
+    def rest_palm_frame_np(self) -> np.ndarray:
+        wrist, idx_m, mid_m, pnk_m = np.asarray(self.geometry.palm_keypoints, np.float64)
+        f = (mid_m - wrist) / np.linalg.norm(mid_m - wrist)
+        a = pnk_m - idx_m - float(np.dot(pnk_m - idx_m, f)) * f
+        a = a / np.linalg.norm(a)
+        return np.stack((f, a, np.cross(f, a)), axis=-1)
+
+
 class DexterousTeleopRetargeter:
     """Strictly causal, object-mesh-free single-frame streaming retargeter for dexterous robot hands.
 
@@ -227,10 +378,6 @@ class DexterousTeleopRetargeter:
         mano_flat_hand_mean: bool = False,
         **overrides: Any,
     ) -> None:
-        import torch
-
-        from emr.robots import RobotHand
-
         enable_x64()
         if isinstance(robot, DexterousTeleopConfig):
             self.config = cfg = robot.replace(**overrides) if overrides else robot
@@ -240,14 +387,14 @@ class DexterousTeleopRetargeter:
             self.config = cfg = DexterousTeleopConfig.from_robot(
                 robot, side=side, bimanual=bimanual, input_mode=input_mode, **overrides
             )
-        self._robot_hand = rh = RobotHand.from_config(cfg.robot, dtype=torch.float64, device="cpu")
+        rh = _LiteRobotHand(cfg.robot)
         self._mano_flat_hand_mean = bool(mano_flat_hand_mean)
         self._nj = int(rh.n_joints)
         self._nv = 6 + int(rh.n_joints)
         self._nq = 7 + int(rh.n_joints)
-        self._num_caps = int(len(rh.capsules))
+        self._num_caps = int(len(rh.capsule_radius))
 
-        p_rest = rh.link_poses(torch.zeros((1, rh.dof), dtype=torch.float64))[0].detach().cpu().numpy()
+        p_rest = rh.link_poses_np(np.zeros((1, rh.dof), dtype=np.float64))[0]
         li = rh.link_index
         klinks = cfg.keypoint_map.links
         self._robot_mid_ray_len = float(
@@ -259,21 +406,21 @@ class DexterousTeleopRetargeter:
         )
 
         tactile_local = np.zeros((5, 3), dtype=np.float64)
+        g = rh.geometry
         for f_i in range(5):
             p_idx = int(rh.tip_pad_index[f_i])
-            mask = (rh.pad_valid[p_idx] & rh.pad_palmar_mask[p_idx] & rh.pad_tactile_mask[p_idx]).cpu().numpy()
+            mask = g.pad_valid[p_idx] & g.pad_palmar[p_idx] & g.pad_tactile[p_idx]
             if not mask.any():
-                mask = (rh.pad_valid[p_idx] & rh.pad_tactile_mask[p_idx]).cpu().numpy()
-            pts = rh.pad_points_local[p_idx].detach().cpu().numpy()
-            tactile_local[f_i] = pts[mask].mean(axis=0) if mask.any() else rh.apex_local[f_i].detach().cpu().numpy()
+                mask = g.pad_valid[p_idx] & g.pad_tactile[p_idx]
+            pts = np.asarray(g.pad_points[p_idx], dtype=np.float64)
+            tactile_local[f_i] = pts[mask].mean(axis=0) if mask.any() else rh._apex_np[f_i]
         self._tactile_local = tactile_local
-        self._tactile_link = rh.tip_link_index.detach().cpu().numpy().astype(np.int64)
+        self._tactile_link = rh._tip_link_np.copy()
 
         knuckle_rest_r = np.zeros((5, 3), dtype=np.float64)
         finger_len_r = np.zeros(5, dtype=np.float64)
         for f_i, fname in enumerate(FINGERS):
             fspec = rh.config.fingers[fname]
-            # Segment origins (proximal, middle, distal; a fused finger has no middle) and the pad point.
             pts = [p_rest[li[fspec.segment_links[seg]], :3, 3] for seg in fspec.segments]
             pts.append(p_rest[li[fspec.segment_links["distal"]], :3, :3] @ tactile_local[f_i] + pts[-1])
             knuckle_rest_r[f_i], finger_len_r[f_i] = (
@@ -287,14 +434,14 @@ class DexterousTeleopRetargeter:
         self._thumb_map = (
             default_thumb_map(rh) if tp is None else ThumbAffineMap.load(tp if tp.is_absolute() else REPO_ROOT / tp)
         )
-        self._q_lower = rh.q_lower.detach().cpu().numpy().copy()
-        self._q_upper = rh.q_upper.detach().cpu().numpy().copy()
+        self._q_lower = rh._q_lo_np.copy()
+        self._q_upper = rh._q_hi_np.copy()
         left_sign = np.ones(self._nj, dtype=np.float64)
         for jname in LEFT_NEGATED_JOINTS.get(cfg.robot, ()):
             left_sign[rh.joint_index[jname]] = -1.0
         self._left_joint_sign = left_sign
         self._robot_local_mirror = ROBOT_LOCAL_MIRROR.get(cfg.robot, np.diag([1.0, -1.0, 1.0])).astype(np.float64)
-        self._cap_radii = rh.capsule_radius.detach().cpu().numpy().copy()
+        self._cap_radii = rh.capsule_radius.copy()
 
         self._calibration_explicit = calibration is not None
         self.calibration = calibration or CalibrationData(1.0, 1.0, 0.0, hand_scale=1.0)
@@ -316,7 +463,8 @@ class DexterousTeleopRetargeter:
         self._recovering_jump: dict[HandSide, int] = {"right": 0, "left": 0}
         self._last_world_caps: dict[HandSide, tuple[np.ndarray, np.ndarray] | None] = {"right": None, "left": None}
         self._last_timestamp: dict[HandSide, float | None] = {"right": None, "left": None}
-        self._build_fused_kernel()
+        self._build_fused_kernel(rh)
+        del rh
         self.reset()
         if warmup:
             self.warmup()
@@ -325,9 +473,8 @@ class DexterousTeleopRetargeter:
     def compiled_cache_size(self) -> int:
         return int(self._step_jit._cache_size())
 
-    def _build_fused_kernel(self) -> None:
-        rh = self._robot_hand
-        kin = self._robot_hand.kinematics
+    def _build_fused_kernel(self, rh: _LiteRobotHand) -> None:
+        kin = rh.kinematics
         cfg = self.config
         num_j_all = len(kin.joints)
         num_links = len(kin.link_names)
@@ -335,24 +482,24 @@ class DexterousTeleopRetargeter:
         nv = self._nv
         nq = self._nq
         n_caps = self._num_caps
-        parents = tuple(int(p) for p in kin._parent.tolist())
+        parents = tuple(kin._parent_list)
 
         anc_np = np.zeros((num_links, num_j_all), dtype=np.float64)
         c_act_np = np.zeros((num_j_all, nj), dtype=np.float64)
         for k in range(num_j_all):
             anc_np[k + 1] = anc_np[parents[k]]
             anc_np[k + 1, k] = 1.0
-            if int(kin._kind[k]) != 0:
-                c_act_np[k, int(kin._src[k])] = float(kin._mult[k])
+            if int(kin._kind_np[k]) != 0:
+                c_act_np[k, int(kin._src_np[k])] = float(kin._mult_np[k])
 
-        origin_np = kin._origin.detach().cpu().numpy().copy()
-        axis_np = kin._axis.detach().cpu().numpy().copy()
+        origin_np = kin._origin_np.copy()
+        axis_np = kin._axis_np.copy()
         orig_r_np = np.ascontiguousarray(origin_np[:, :3, :3])
         orig_p_np = np.ascontiguousarray(origin_np[:, :3, 3])
-        src_np = kin._src.detach().cpu().numpy().copy()
-        mult_np = kin._mult.detach().cpu().numpy().copy()
-        off_np = kin._offset.detach().cpu().numpy().copy()
-        kind_np = kin._kind.detach().cpu().numpy().copy()
+        src_np = kin._src_np.copy()
+        mult_np = kin._mult_np.copy()
+        off_np = kin._offset_np.copy()
+        kind_np = kin._kind_np.copy()
         poly_row_np = np.asarray(kin._poly_rows, dtype=np.int64)
         has_poly = len(poly_row_np) > 0
         if has_poly:
@@ -371,7 +518,7 @@ class DexterousTeleopRetargeter:
             poly_coef_np = np.zeros((0, 1), dtype=np.float64)
             poly_dcoef_np = np.zeros((0, 1), dtype=np.float64)
 
-        w_r_np = rh.rest_palm_frame().detach().cpu().double().numpy().copy()
+        w_r_np = rh.rest_palm_frame_np().copy()
         q_lo_np = self._q_lower.copy()
         q_hi_np = self._q_upper.copy()
         flex_sign = float(rh.config.flexion_sign)
@@ -434,11 +581,11 @@ class DexterousTeleopRetargeter:
 
         tac_link_np = self._tactile_link.copy()
         tac_loc_np = self._tactile_local.copy()
-        belly_loc_np = rh.belly_local.detach().cpu().numpy().copy()
+        belly_loc_np = rh._belly_np.copy()
         knuckle_rest_np = self._knuckle_rest_r.copy()
         finger_len_r_np = self._finger_len_r.copy()
-        pad_link_all = rh.pad_link_index.detach().cpu().numpy()
-        long_axis_all = rh.long_axis_local.detach().cpu().numpy()
+        pad_link_all = rh.pad_link_index
+        long_axis_all = rh.long_axis_local
         style_link_np = np.zeros(len(FINGER_REGIONS), dtype=np.int64)
         style_axis_np = np.zeros((len(FINGER_REGIONS), 3))
         style_valid_np = np.zeros(len(FINGER_REGIONS))
@@ -451,12 +598,12 @@ class DexterousTeleopRetargeter:
                     1.0,
                 )
 
-        cap_link_np = rh.capsule_link_index.detach().cpu().numpy().copy()
-        cap_p0_np = rh.capsule_p0.detach().cpu().numpy().copy()
-        cap_p1_np = rh.capsule_p1.detach().cpu().numpy().copy()
+        cap_link_np = rh.capsule_link_index.copy()
+        cap_p0_np = rh.capsule_p0.copy()
+        cap_p1_np = rh.capsule_p1.copy()
         cap_r_np = self._cap_radii.copy()
-        self_pairs_np = rh.self_pairs.detach().cpu().numpy().copy()
-        self_pid_np = rh.self_pair_id.detach().cpu().numpy().copy()
+        self_pairs_np = rh.self_pairs.copy()
+        self_pid_np = rh.self_pair_id.copy()
         n_finger_pairs = len(rh.finger_pairs)
         cap_segs = rh.capsule_segments
         self_rows_all = bool(_SELF_ROWS_ALL)
@@ -472,8 +619,8 @@ class DexterousTeleopRetargeter:
 
         palm_link_idx = int(rh.palm_link_index)
         palm_eq_np = np.asarray(rh.palm_hull.equations, dtype=np.float64).copy()
-        palm_test_link_np = rh.palm_test_link_index.detach().cpu().numpy().copy()
-        raw_palm_pts = rh.palm_test_points_local.detach().cpu().numpy()
+        palm_test_link_np = rh.palm_test_link_index.copy()
+        raw_palm_pts = rh.palm_test_points_local
         n_palm_rows = len(palm_test_link_np)
         n_fine = min(_PALM_FINE_PTS, raw_palm_pts.shape[1])
         sub_palm_pts = np.zeros((n_palm_rows, n_fine, 3), dtype=np.float64)
@@ -1659,16 +1806,11 @@ class DexterousTeleopRetargeter:
         self._pack_raw((dummy_kp, None, None), "right", 1.0 / self.config.fps, True, None, dummy)
         t0 = time.perf_counter()
         jax.block_until_ready(self._step_jit(self._make_initial_state_vec(), dummy)[1])
-        if self.config.bimanual:
-            self._bimanual_jit = jax.jit(self._bimanual_body, donate_argnums=(0, 1))
-            dummy_l = np.zeros(self._raw_dim)
-            self._pack_raw((dummy_kp @ MIRROR_X, None, None), "left", 1.0 / self.config.fps, True, None, dummy_l)
-            jax.block_until_ready(
-                self._bimanual_jit(self._make_initial_state_vec(), self._make_initial_state_vec(), dummy, dummy_l)[4]
-            )
         if self._compile_s == 0.0:
             self._compile_s = float(time.perf_counter() - t0)
         self._is_compiled = True
+        gc.collect()
+        trim_heap()
         return self._compile_s
 
     def latency_stats(self) -> LatencyStats:
@@ -1677,6 +1819,8 @@ class DexterousTeleopRetargeter:
     def _get_mano_adapter(self, side: HandSide) -> Any:
         if side in self._mano_adapters:
             return self._mano_adapters[side]
+        from emr.human.mano import ManoAdapter, resolve_mano_path
+
         try:
             right_path = resolve_mano_path(None)
         except FileNotFoundError as exc:

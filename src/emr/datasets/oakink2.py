@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import pickle
+from collections import OrderedDict
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -46,7 +47,8 @@ _ALLOWED_GLOBALS = {
     ("numpy.core.multiarray", "scalar"),
     ("numpy._core.multiarray", "scalar"),
 }
-_OBJ_MESH_CACHE: dict[tuple[str, str], trimesh.Trimesh] = {}
+_OBJ_MESH_CACHE: OrderedDict[tuple[str, str], trimesh.Trimesh] = OrderedDict()
+_OBJ_MESH_CACHE_MAX = 6
 
 
 class _SafeUnpickler(pickle.Unpickler):
@@ -169,6 +171,10 @@ def load_object_mesh(obj: str, root: str | os.PathLike[str] | None = None) -> tr
     if key not in _OBJ_MESH_CACHE:
         m = trimesh.load(base / object_mesh_path(obj, base), process=False, force="mesh", skip_materials=True)
         _OBJ_MESH_CACHE[key] = trimesh.Trimesh(np.asarray(m.vertices, np.float64), np.asarray(m.faces), process=False)
+        if len(_OBJ_MESH_CACHE) > _OBJ_MESH_CACHE_MAX:
+            _OBJ_MESH_CACHE.popitem(last=False)
+    else:
+        _OBJ_MESH_CACHE.move_to_end(key)
     return _OBJ_MESH_CACHE[key]
 
 

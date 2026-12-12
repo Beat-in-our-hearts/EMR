@@ -23,16 +23,16 @@ _MEMOS: dict[str, Any] = {}
 def _memo(name: str) -> Any:
     from emr.prep import Memo
 
-    return _MEMOS.setdefault(name, Memo(limit=16))
+    return _MEMOS.setdefault(name, Memo(limit=4))
 
 
-def _lru_ref(od: OrderedDict, key: Any, refs: tuple, build: Any) -> Any:
+def _lru_ref(od: OrderedDict, key: Any, refs: tuple, build: Any, limit: int = 2) -> Any:
     if (hit := od.get(key)) is not None and all(a is b for a, b in zip(hit[0], refs, strict=True)):
         od.move_to_end(key)
         return hit[1]
     val = build()
     od[key] = (refs, val)
-    if len(od) > 16:
+    while len(od) > limit:
         od.popitem(last=False)
     return val
 
@@ -169,12 +169,15 @@ def cavity_plug(clip: BenchClip, obj: Any, plug_mm: float) -> tuple[Any, tuple[A
     ep = clip.episode
     if clip.penetration_solid is None or ep.object_bodies:
         return None
+    from emr.prep import fast_prep
+
     refs = (clip.penetration_solid, ep.object_mesh, clip.hand.vertices, ep.object_poses)
     solid, pocket = _lru_ref(
         _MEMOS.setdefault("free_solid", OrderedDict()),
         tuple(id(r) for r in refs),
         refs,
         lambda: hand_free_solid(*refs[:3], object_poses=refs[3]),
+        limit=4 if fast_prep() else 1,
     )
     depth = 1e-3 * plug_mm
     plug, report = (
@@ -616,6 +619,15 @@ class DexterousPipeline:
                 else prior
             )
         self.last_prior, runs = prior, {}
+        from emr.prep import fast_prep
+
+        if (
+            prior_solver is not None
+            and _defer_for is None
+            and not fast_prep()
+            and not any(n in KEYPOINT_METHODS for n in names)
+        ):
+            prior_solver.release()
         for n in names:
             if n in KEYPOINT_METHODS:
                 pl = kp_plug if n == KEYPOINTS else plugged(KEYPOINTS_FAST)
@@ -716,6 +728,12 @@ class DexterousPipeline:
             ),
             self.last_prior,
         )
+        from emr.prep import fast_prep
+
+        if not fast_prep() and not any(n in KEYPOINT_METHODS for n in names):
+            kp0 = getattr(self, "_keypoints", None)
+            for kp in (*([kp0] if kp0 is not None else []), *getattr(self, "_keypoints_variants", {}).values()):
+                kp.release()
         solve = {n: [runs_r[n].info["timing"]["solve_s"], runs_l[n].info["timing"]["solve_s"]] for n in frax}
         report: dict[str, Any] = {
             "rounds": int(rounds),

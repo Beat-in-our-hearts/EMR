@@ -31,6 +31,7 @@
 
 ## News
 
+- **2026-12-12**: v0.2.3: 30–73% lower memory footprint (zero-`torch` teleop & locomotion, pure-NumPy URDF/SMPL-X/MANO FK, staged XLA release) and Linux ARM64 CPU-only PyTorch support.
 - **2026-12-11**: v0.2.2: init parkour (experimental) for Unitree G1 & RoboParty RP1 ([docs/PARKOUR.md](docs/PARKOUR.md)); known issues remain for upcoming fixes.
 - **2026-12-11**: EMR reached 100+ GitHub stars! Thank you all for the support and contributions.
 - **2026-12-10**: v0.2.1: `src/emr` layout, RP Hand teleop (#5), and loco/dex/HOI quality fixes.

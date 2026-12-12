@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import os
+import pickle
+from collections import OrderedDict
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 from emr.human.hand import (
     HumanHandSequence,
@@ -39,7 +43,150 @@ for _k, _f in enumerate(FINGERS):
     _ids = FINGER_KEYPOINTS[_f]
     KEYPOINT_FROM_MANO[list(_ids[:3])] = MANO_FINGER_BASE[_f] + np.arange(3)
     KEYPOINT_FROM_MANO[_ids[3]] = MANO_NUM_JOINTS + _k
-_MANO_CACHE: dict[tuple[str, bool], Any] = {}
+_MANO_CACHE: OrderedDict[tuple[str, bool, str], Any] = OrderedDict()
+_MANO_RAW_CACHE: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_MANO_CACHE_MAX = 4
+
+
+def _rodrigues_np(rot_vecs: np.ndarray, dtype: Any) -> np.ndarray:
+    orig_shape = rot_vecs.shape[:-1]
+    rv = np.asarray(rot_vecs, dtype=np.float64).reshape(-1, 3)
+    return Rotation.from_rotvec(rv).as_matrix().astype(dtype, copy=False).reshape(*orig_shape, 3, 3)
+
+
+def _load_raw_mano(path: Path) -> dict[str, Any]:
+    key = str(path.resolve())
+    if key in _MANO_RAW_CACHE:
+        _MANO_RAW_CACHE.move_to_end(key)
+        return _MANO_RAW_CACHE[key]
+    ext = path.suffix.lstrip(".").lower()
+    if ext == "pkl":
+        with open(path, "rb") as f:
+            raw = pickle.load(f, encoding="latin1")
+    elif ext == "npz":
+        with np.load(path, allow_pickle=True) as z:
+            raw = {k: z[k] for k in z.files}
+    else:
+        raise ValueError(f"Unknown MANO extension: {ext}")
+    j_reg = raw["J_regressor"]
+    if hasattr(j_reg, "toarray"):
+        j_reg = j_reg.toarray()
+    parents = np.asarray(raw["kintree_table"][0], dtype=np.int64).copy()
+    parents[0] = -1
+    shapedirs = np.asarray(raw["shapedirs"], dtype=np.float64)[..., :10]
+    posedirs = np.asarray(raw["posedirs"], dtype=np.float64)
+    if posedirs.ndim == 3:
+        posedirs = posedirs.reshape(-1, posedirs.shape[-1]).T
+    out = {
+        "v_template": np.asarray(raw["v_template"], dtype=np.float64),
+        "shapedirs": shapedirs,
+        "posedirs": posedirs,
+        "J_regressor": np.asarray(j_reg, dtype=np.float64),
+        "lbs_weights": np.asarray(raw["weights"], dtype=np.float64),
+        "parents": parents,
+        "faces": np.asarray(raw["f"], dtype=np.int64),
+        "hands_mean": np.asarray(raw["hands_mean"], dtype=np.float64).reshape(-1),
+    }
+    _MANO_RAW_CACHE[key] = out
+    while len(_MANO_RAW_CACHE) > _MANO_CACHE_MAX:
+        _MANO_RAW_CACHE.popitem(last=False)
+    return out
+
+
+class _NumpyManoModel:
+    """Pure-NumPy MANO linear blend skinning (matches ``smplx.MANO`` without importing torch/smplx)."""
+
+    _is_numpy_mano = True
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        flat_hand_mean: bool = False,
+        v_template: np.ndarray | None = None,
+        dtype: Any = np.float32,
+    ) -> None:
+        raw = _load_raw_mano(path)
+        self.dtype = np.dtype(dtype)
+        self.v_template = (
+            raw["v_template"].astype(self.dtype, copy=True)
+            if v_template is None
+            else np.asarray(v_template, dtype=self.dtype).copy()
+        )
+        self.shapedirs = raw["shapedirs"].astype(self.dtype, copy=False)
+        self.posedirs = raw["posedirs"].astype(self.dtype, copy=False)
+        self.J_regressor = raw["J_regressor"].astype(self.dtype, copy=False)
+        self.lbs_weights = raw["lbs_weights"].astype(self.dtype, copy=False)
+        self.parents = raw["parents"]
+        self.faces = raw["faces"]
+        self.num_betas = int(self.shapedirs.shape[-1])
+        self.hand_mean = (
+            np.zeros_like(raw["hands_mean"], dtype=self.dtype)
+            if flat_hand_mean
+            else raw["hands_mean"].astype(self.dtype, copy=False)
+        )
+        self.pose_mean = np.concatenate([np.zeros(3, dtype=self.dtype), self.hand_mean])
+
+    def __call__(
+        self,
+        *,
+        betas: np.ndarray,
+        global_orient: np.ndarray,
+        hand_pose: np.ndarray,
+        transl: np.ndarray,
+    ) -> SimpleNamespace:
+        dt = self.dtype
+        b = np.asarray(betas, dtype=dt)
+        go = np.asarray(global_orient, dtype=dt)
+        hp = np.asarray(hand_pose, dtype=dt)
+        tr = np.asarray(transl, dtype=dt)
+        full_pose = np.concatenate([go, hp], axis=1) + self.pose_mean[None, :]
+        B = full_pose.shape[0]
+        v_shaped = self.v_template[None, :, :] + np.einsum("bl,mkl->bmk", b, self.shapedirs)
+        J = np.einsum("bik,ji->bjk", v_shaped, self.J_regressor)
+        rot_mats = _rodrigues_np(full_pose.reshape(B, MANO_NUM_JOINTS, 3), dt)
+        ident = np.eye(3, dtype=dt)
+        pose_feat = (rot_mats[:, 1:] - ident[None, None]).reshape(B, -1)
+        v_posed = v_shaped + (pose_feat @ self.posedirs).reshape(B, -1, 3)
+
+        rel_j = J.copy()
+        rel_j[:, 1:] = J[:, 1:] - J[:, self.parents[1:]]
+        G = np.zeros((B, MANO_NUM_JOINTS, 4, 4), dtype=dt)
+        G[:, :, 3, 3] = 1.0
+        G[:, 0, :3, :3] = rot_mats[:, 0]
+        G[:, 0, :3, 3] = rel_j[:, 0]
+        for i in range(1, MANO_NUM_JOINTS):
+            p = int(self.parents[i])
+            G[:, i, :3, :3] = G[:, p, :3, :3] @ rot_mats[:, i]
+            G[:, i, :3, 3] = np.einsum("bij,bj->bi", G[:, p, :3, :3], rel_j[:, i]) + G[:, p, :3, 3]
+        J_out = G[:, :, :3, 3] + tr[:, None, :]
+        A = G.copy()
+        A[:, :, :3, 3] -= np.einsum("bnij,bnj->bni", G[:, :, :3, :3], J)
+        T = np.einsum("vn,bnij->bvij", self.lbs_weights, A)
+        verts = np.einsum("bvij,bvj->bvi", T[..., :3, :3], v_posed) + T[..., :3, 3] + tr[:, None, :]
+        return SimpleNamespace(vertices=verts, joints=J_out)
+
+
+def load_mano_numpy(
+    path: str | os.PathLike[str],
+    *,
+    flat_hand_mean: bool = False,
+    v_template: np.ndarray | None = None,
+    dtype: Any = np.float32,
+) -> _NumpyManoModel:
+    """Load a pure-NumPy MANO model from ``MANO_RIGHT.pkl`` / ``MANO_LEFT.pkl`` (or ``.npz``)."""
+    p = Path(path)
+    dt_name = np.dtype(dtype).name
+    key = (str(p.resolve()), bool(flat_hand_mean), dt_name)
+    if v_template is None and key in _MANO_CACHE:
+        _MANO_CACHE.move_to_end(key)
+        return _MANO_CACHE[key]
+    model = _NumpyManoModel(p, flat_hand_mean=flat_hand_mean, v_template=v_template, dtype=dtype)
+    if v_template is None:
+        _MANO_CACHE[key] = model
+        while len(_MANO_CACHE) > _MANO_CACHE_MAX:
+            _MANO_CACHE.popitem(last=False)
+    return model
 
 
 def resolve_mano_path(model_dir: str | os.PathLike[str] | None = None) -> Path:
@@ -77,32 +224,16 @@ class ManoAdapter:
     ) -> None:
         if model is None:
             path = resolve_mano_path(model_dir)
-            key = (str(path.resolve()), bool(flat_hand_mean))
-            if v_template is None and key in _MANO_CACHE:
-                model = _MANO_CACHE[key]
-            else:
-                import smplx
-
-                extra: dict[str, Any] = {}
-                if v_template is not None:
-                    tmpl = np.asarray(v_template, dtype=np.float32)
-                    if tmpl.ndim != 2 or tmpl.shape[1] != 3:
-                        raise ValueError(f"v_template must be [V, 3], got {tmpl.shape}")
-                    extra["v_template"] = tmpl
-                model = smplx.MANO(
-                    model_path=str(path),
-                    is_rhand=True,
-                    use_pca=False,
-                    flat_hand_mean=flat_hand_mean,
-                    ext=path.suffix.lstrip("."),
-                    **extra,
-                )
-                if v_template is not None:
-                    n_verts = int(_numpy(model.lbs_weights).shape[0])
-                    if extra["v_template"].shape[0] != n_verts:
-                        raise ValueError(f"v_template must be [{n_verts}, 3], got {extra['v_template'].shape}")
-                else:
-                    _MANO_CACHE[key] = model
+            tmpl: np.ndarray | None = None
+            if v_template is not None:
+                tmpl = np.asarray(v_template, dtype=np.float32)
+                if tmpl.ndim != 2 or tmpl.shape[1] != 3:
+                    raise ValueError(f"v_template must be [V, 3], got {tmpl.shape}")
+            model = load_mano_numpy(path, flat_hand_mean=flat_hand_mean, v_template=tmpl, dtype=np.float32)
+            if tmpl is not None:
+                n_verts = int(model.lbs_weights.shape[0])
+                if tmpl.shape[0] != n_verts:
+                    raise ValueError(f"v_template must be [{n_verts}, 3], got {tmpl.shape}")
         elif v_template is not None:
             raise ValueError("v_template is only used when the adapter builds the model")
         self.model, self.template_name = model, template_name or ("mano_mean" if v_template is None else "custom")
@@ -127,13 +258,21 @@ class ManoAdapter:
         transl: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
         """MANO vertices ``[T, 778, 3]`` and our 21 keypoints ``[T, 21, 3]``."""
-        import torch
-
         go = np.atleast_2d(np.asarray(global_orient, dtype=np.float64))
         t = len(go)
         hp = np.asarray(hand_pose, dtype=np.float64).reshape(t, -1)
         b = np.zeros((t, self.num_betas)) if betas is None else np.broadcast_to(betas, (t, self.num_betas)).copy()
         tr = np.zeros((t, 3)) if transl is None else np.asarray(transl, dtype=np.float64).reshape(t, 3)
+        if getattr(self.model, "_is_numpy_mano", False):
+            out = self.model(betas=b, global_orient=go, hand_pose=hp, transl=tr)
+            verts, joints = (
+                np.asarray(out.vertices, dtype=np.float64),
+                np.asarray(out.joints, dtype=np.float64)[:, :MANO_NUM_JOINTS],
+            )
+            return verts, np.concatenate([joints, verts[:, self.tip_vertex_ids]], axis=1)[:, KEYPOINT_FROM_MANO]
+
+        import torch
+
         ref = getattr(self.model, "shapedirs", torch.zeros(1))
 
         def as_t(x: np.ndarray) -> Any:

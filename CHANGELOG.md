@@ -2,6 +2,38 @@
 
 All notable changes to EMR are documented in this file.
 
+## [0.2.3] - 2026-12-12
+
+**Lower memory footprint & Linux ARM64 (edge CPU) support.** Substantially reduces resident (`VmRSS`) and peak
+(`VmHWM`) memory across teleoperation, locomotion, dexterous manipulation and whole-body HOI with identical numerical
+behavior and zero new dependencies, and switches Linux `aarch64` installs (Jetson Orin, Raspberry Pi, Orange Pi) to
+lightweight CPU-only PyTorch wheels.
+
+### Changed & Improved
+
+- **Memory footprint reduction (48–73% lower `VmRSS` on teleop & locomotion; 29–39% lower on offline dexterous & HOI)**:
+  - **Lazy package exports**: `emr.{robots,datasets,geometry,eval,contact,vis}.__init__` now expose heavy classes via
+    `__getattr__`, preventing `torch` (+509 MB), `trimesh`, and `yourdfpy` from loading during locomotion and teleop
+    runs.
+  - **Pure-NumPy URDF, SMPL-X and MANO kinematics**: added stdlib-XML + NumPy URDF kinematics (`emr/robots/urdf_xml.py`)
+    and pure-NumPy forward kinematics for `smplx_forward_kinematics` (`emr/human/smplx.py`) and `ManoAdapter`
+    (`emr/human/mano.py`, `emr/datasets/grab.py`), eliminating 300+ MB `smplx.create` / `smplx.MANO` overhead while
+    preserving numerical parity (`atol=1e-12` on SMPL-X FK, `<6e-8 m` on MANO).
+  - **Zero-`torch` / zero-`frax` dexterous streaming teleop**: `DexterousTeleopRetargeter` now builds its fused kernel
+    from a lightweight NumPy hand representation and local pure-JAX helpers, and reuses the single compiled `_step_jit`
+    for bimanual streaming (cutting bimanual `VmRSS` from 1,718 MB to 466 MB, -72.9%, and startup time 2.2x).
+  - **Memory-optimized XLA scheduling, stage release & heap trimming**: enabled
+    `--xla_cpu_scheduler_type=CPU_SCHEDULER_TYPE_MEMORY_OPTIMIZED` and fixed `configure_jax_env()` ordering before JAX
+    imports; added Linux glibc `trim_heap()` (`malloc_trim(0)`); reduced `MAX_COMPILED` from 8 to 2; released XLA
+    program stages between keypoints / frax / surface polish / convex-parts projection and between HOI hand / body /
+    refit stages when `EMR_FAST_PREP=0` (cutting Wuji `contact_surface_strict` peak from 2,378 MB to 1,548 MB and HOI
+    `VmRSS` from 1,593 MB to 1,022 MB).
+  - **Bounded LRU caches & slab-chunked SDF unions**: bounded all module-level mesh, adapter, SDF, sphere and solid
+    caches with tight `OrderedDict` LRU caps, and slab-chunked `ObjectSDFGrid.union()` along X slices.
+- **Linux ARM64 (`aarch64`) CPU-only PyTorch & CI**: pinned Linux `aarch64` `torch` to the PyTorch CPU index
+  (`2.11.0+cpu`, zero `nvidia-*` CUDA wheels), added `ubuntu-24.04-arm` to `.github/workflows/ci.yml`, and updated
+  `scripts/setup/check_env.py` and `docs/INSTALL.md`.
+
 ## [0.2.2] - 2026-12-11
 
 **Init parkour (experimental).** Initial release of terrain-aware humanoid parkour retargeting as a standalone task

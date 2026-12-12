@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -50,7 +51,10 @@ NUM_JOINTS, SMPLX_UP, SMPLX_TO_WORLD = (
     np.array([0.0, 1.0, 0.0]),
     np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),
 )
-_MODEL_CACHE: dict[tuple, Any] = {}
+_MODEL_CACHE: OrderedDict[tuple, Any] = OrderedDict()
+_NP_SMPLX_CACHE: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
+_COMPACT_BETAS = 16
+_COMPACT_EXPR = 10
 
 
 @dataclass
@@ -111,8 +115,68 @@ def create_body_model(
         **kwargs,
     )
     if v_template is None:
+        if len(_MODEL_CACHE) >= 2:
+            _MODEL_CACHE.popitem(last=False)
         _MODEL_CACHE[key] = model
     return model
+
+
+def _load_smplx_np(model_dir: Path, gender: str) -> dict[str, Any]:
+    """Compact pure-NumPy SMPL-X arrays (~4 MB vs ~300 MB smplx.create with unused posedirs)."""
+    key = (str(model_dir), gender)
+    if (hit := _NP_SMPLX_CACHE.get(key)) is not None:
+        _NP_SMPLX_CACHE.move_to_end(key)
+        return hit
+    npz_path = model_dir / "smplx" / f"SMPLX_{gender.upper()}.npz"
+    if not npz_path.is_file():
+        raise FileNotFoundError(
+            f"SMPL-X {gender} model not found under {paths.show_path(model_dir)}/smplx; set {paths.BODY_MODELS_ENV}"
+        )
+    with np.load(npz_path, allow_pickle=False) as z:
+        v_tmpl = np.asarray(z["v_template"], dtype=np.float32)
+        j_reg = np.asarray(z["J_regressor"], dtype=np.float32)
+        sdirs = z["shapedirs"]
+        b_dirs = np.asarray(sdirs[..., : min(_COMPACT_BETAS, sdirs.shape[-1])], dtype=np.float32)
+        n_expr = max(0, min(_COMPACT_EXPR, sdirs.shape[-1] - 300))
+        expr_j = (
+            np.einsum(
+                "jv,vck->jck",
+                j_reg.astype(np.float64),
+                np.asarray(sdirs[..., 300 : 300 + n_expr], dtype=np.float32).astype(np.float64),
+            )
+            if n_expr > 0
+            else np.zeros((NUM_JOINTS, 3, 0), dtype=np.float64)
+        )
+        parents = np.asarray(z["kintree_table"][0], dtype=np.int64).copy()
+        parents[0] = -1
+        hm_l = np.asarray(z["hands_meanl"], dtype=np.float32).copy()
+        hm_r = np.asarray(z["hands_meanr"], dtype=np.float32).copy()
+    data = {
+        "path": npz_path,
+        "v_template": v_tmpl,
+        "J_regressor": j_reg,
+        "b_dirs": b_dirs,
+        "expr_j": expr_j,
+        "parents": parents,
+        "hands_meanl": hm_l,
+        "hands_meanr": hm_r,
+    }
+    if len(_NP_SMPLX_CACHE) >= 2:
+        _NP_SMPLX_CACHE.popitem(last=False)
+    _NP_SMPLX_CACHE[key] = data
+    return data
+
+
+def _smplx_rodrigues_np(rot_vecs: np.ndarray) -> np.ndarray:
+    """Match ``smplx.lbs.batch_rodrigues`` (including its ``+ 1e-8`` norm shift) in pure NumPy."""
+    rv = np.asarray(rot_vecs, dtype=np.float64).reshape(-1, 3)
+    angle = np.linalg.norm(rv + 1e-8, axis=1, keepdims=True)
+    rdir = rv / angle
+    cos, sin = np.cos(angle)[:, :, None], np.sin(angle)[:, :, None]
+    rx, ry, rz = rdir[:, 0], rdir[:, 1], rdir[:, 2]
+    z = np.zeros_like(rx)
+    K = np.stack([z, -rz, ry, rz, z, -rx, -ry, rx, z], axis=1).reshape(-1, 3, 3)
+    return np.eye(3, dtype=np.float64)[None] + sin * K + (1.0 - cos) * (K @ K)
 
 
 def _global_rotations(pose: np.ndarray, parents: np.ndarray) -> np.ndarray:
@@ -128,49 +192,78 @@ def _global_rotations(pose: np.ndarray, parents: np.ndarray) -> np.ndarray:
 def smplx_forward_kinematics(
     params: SMPLXParams, model_dir: str | os.PathLike[str] | None = None, batch: int = 2048
 ) -> dict[str, np.ndarray]:
-    """Global joint positions / rotations and the rest pose of an SMPL-X motion."""
-    import torch
-    from smplx.lbs import batch_rigid_transform, batch_rodrigues, blend_shapes, vertices2joints
+    """Global joint positions / rotations and the rest pose of an SMPL-X motion (pure NumPy, zero torch/smplx)."""
+    from scipy.spatial.transform import Rotation
 
+    mdir = Path(model_dir) if model_dir is not None else paths.default_body_models_dir()
     num_betas = max(len(params.betas), 1)
-    model = create_body_model(params.gender, num_betas, params.flat_hand_mean, params.v_template, model_dir)
-    betas = np.zeros((1, num_betas))
-    betas[0, : len(params.betas)] = params.betas
-    with torch.no_grad():
-        v_shaped = model.v_template[None] + blend_shapes(torch.as_tensor(betas, dtype=torch.float64), model.shapedirs)
-        rest_joints, rest_ground = vertices2joints(model.J_regressor, v_shaped)[0], float(v_shaped[0, :, 1].min())
-        parents, pose_mean = model.parents.clone(), model.pose_mean.reshape(NUM_JOINTS, 3)
-        expr_joints = None
-        if params.expression is not None and np.any(params.expression):
-            n_expr = min(params.expression.shape[1], model.expr_dirs.shape[-1])
-            expr_joints = torch.einsum(
-                "jck,tk->tjc",
-                torch.einsum("jv,vck->jck", model.J_regressor, model.expr_dirs[..., :n_expr]),
-                torch.as_tensor(params.expression[:, :n_expr], dtype=torch.float64),
-            )
-        positions, rotations = [], []
-        for s in range(0, len(params.poses), batch):
-            pose = torch.as_tensor(params.poses[s : s + batch], dtype=torch.float64) + pose_mean
-            n = pose.shape[0]
-            joints = (
-                rest_joints.expand(n, -1, -1)
-                if expr_joints is None
-                else rest_joints.expand(n, -1, -1) + expr_joints[s : s + n]
-            )
-            posed, _ = batch_rigid_transform(
-                batch_rodrigues(pose.reshape(-1, 3)).reshape(n, NUM_JOINTS, 3, 3),
-                joints.contiguous(),
-                parents,
-                dtype=torch.float64,
-            )
-            positions.append((posed + torch.as_tensor(params.trans[s : s + n], dtype=torch.float64)[:, None]).numpy())
-            rotations.append(_global_rotations(pose.numpy(), parents.numpy()))
+    data = _load_smplx_np(mdir, params.gender)
+    j_reg = data["J_regressor"].astype(np.float64)
+    v_tmpl = (
+        data["v_template"].astype(np.float64)
+        if params.v_template is None
+        else np.asarray(params.v_template, dtype=np.float64)
+    )
+    need_expr = params.expression is not None and bool(np.any(params.expression))
+    n_expr_req = int(params.expression.shape[1]) if need_expr else 0
+    if num_betas <= data["b_dirs"].shape[-1] and n_expr_req <= data["expr_j"].shape[-1]:
+        b_dirs = data["b_dirs"][..., :num_betas].astype(np.float64)
+        expr_j_basis = data["expr_j"][..., :n_expr_req] if need_expr else None
+    else:
+        with np.load(data["path"], allow_pickle=False) as z:
+            sdirs = z["shapedirs"]
+            b_dirs = np.asarray(sdirs[..., :num_betas], dtype=np.float32).astype(np.float64)
+            if need_expr:
+                ne = min(n_expr_req, max(0, sdirs.shape[-1] - 300))
+                expr_j_basis = np.einsum(
+                    "jv,vck->jck", j_reg, np.asarray(sdirs[..., 300 : 300 + ne], dtype=np.float32).astype(np.float64)
+                )
+            else:
+                expr_j_basis = None
+    betas = np.zeros(num_betas, dtype=np.float64)
+    betas[: len(params.betas)] = params.betas
+    v_shaped = v_tmpl + np.einsum("vck,k->vc", b_dirs, betas)
+    rest_joints, rest_ground = j_reg @ v_shaped, float(v_shaped[:, 1].min())
+    parents = data["parents"]
+    pose_mean = np.zeros((NUM_JOINTS, 3), dtype=np.float64)
+    if not params.flat_hand_mean:
+        pose_mean[25:40] = data["hands_meanl"].astype(np.float64).reshape(15, 3)
+        pose_mean[40:55] = data["hands_meanr"].astype(np.float64).reshape(15, 3)
+    expr_joints = (
+        np.einsum("jck,tk->tjc", expr_j_basis, np.asarray(params.expression[:, : expr_j_basis.shape[-1]], np.float64))
+        if expr_j_basis is not None and expr_j_basis.shape[-1] > 0
+        else None
+    )
+    T = len(params.poses)
+    positions = np.empty((T, NUM_JOINTS, 3), dtype=np.float64)
+    rotations = np.empty((T, NUM_JOINTS, 3, 3), dtype=np.float64)
+    chunk = max(1, min(int(batch), 512))
+    for s in range(0, T, chunk):
+        e = min(s + chunk, T)
+        pose = params.poses[s:e] + pose_mean[None]
+        local = Rotation.from_rotvec(pose.reshape(-1, 3)).as_matrix().reshape(e - s, NUM_JOINTS, 3, 3)
+        local_pos = _smplx_rodrigues_np(pose).reshape(e - s, NUM_JOINTS, 3, 3)
+        g_pos = np.empty_like(local_pos)
+        j_cur = rest_joints[None] if expr_joints is None else (rest_joints[None] + expr_joints[s:e])
+        for k in range(NUM_JOINTS):
+            par = int(parents[k])
+            if par < 0:
+                rotations[s:e, k] = local[:, k]
+                g_pos[:, k] = local_pos[:, k]
+                positions[s:e, k] = j_cur[:, k]
+            else:
+                rotations[s:e, k] = rotations[s:e, par] @ local[:, k]
+                g_pos[:, k] = g_pos[:, par] @ local_pos[:, k]
+                positions[s:e, k] = positions[s:e, par] + np.einsum(
+                    "tij,tj->ti", g_pos[:, par], j_cur[:, k] - j_cur[:, par]
+                )
+        positions[s:e] += params.trans[s:e, None, :]
     return {
-        "positions": np.concatenate(positions).astype(np.float64),
-        "rotations": np.concatenate(rotations).astype(np.float64),
-        "rest_positions": rest_joints.numpy().astype(np.float64),
+        "positions": positions,
+        "rotations": rotations,
+        "rest_positions": rest_joints.astype(np.float64),
         "rest_ground": rest_ground,
-        "parents": parents.numpy().astype(np.int64),
+        "parents": parents.copy(),
     }
 
 

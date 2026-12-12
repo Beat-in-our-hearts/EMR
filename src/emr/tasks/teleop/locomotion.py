@@ -2,25 +2,29 @@
 
 from __future__ import annotations
 
+import gc
 import math
 import time
 from collections import deque
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-import elastiqp.jax as eqp
-import jax
-import jax.numpy as jnp
-import numpy as np
-from frax.ik import FloorConstraint, SelfCollisionConstraint
-from frax.ik.tasks import offset_transforms_and_jacobians
-from frax.utils.rotation_utils import orientation_error_quat, quat_wxyz_to_rmat, rmat_to_quat_wxyz
-from scipy.spatial.transform import Rotation
+from emr.solvers.jax_setup import configure_jax_env, enable_x64, trim_heap
 
-from emr.robots.humanoid import HumanoidModel, load_humanoid
-from emr.solvers.jax_setup import configure_jax_env, enable_x64
-from emr.tasks.locomotion.arms import bone_arm_rotations
-from emr.tasks.locomotion.constraints import (
+configure_jax_env()
+
+import elastiqp.jax as eqp  # noqa: E402
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
+import numpy as np  # noqa: E402
+from frax.ik import FloorConstraint, SelfCollisionConstraint  # noqa: E402
+from frax.ik.tasks import offset_transforms_and_jacobians  # noqa: E402
+from frax.utils.rotation_utils import orientation_error_quat, quat_wxyz_to_rmat, rmat_to_quat_wxyz  # noqa: E402
+from scipy.spatial.transform import Rotation  # noqa: E402
+
+from emr.robots.humanoid import HumanoidModel, load_humanoid  # noqa: E402
+from emr.tasks.locomotion.arms import bone_arm_rotations  # noqa: E402
+from emr.tasks.locomotion.constraints import (  # noqa: E402
     CapsuleSelfCollision,
     LinkPairSelfCollision,
     NoSlipTask,
@@ -31,11 +35,11 @@ from emr.tasks.locomotion.constraints import (
     resolve_humanoid_limits_and_damping,
     sole_floor_rows,
 )
-from emr.tasks.locomotion.engine import chain_length
-from emr.tasks.locomotion.offsets import SMPLX_TO_WORLD
-from emr.tasks.locomotion.result import LocomotionResult
-from emr.tasks.teleop.config import LocomotionTeleopConfig, classify_frame_role
-from emr.tasks.teleop.filters import (
+from emr.tasks.locomotion.engine import chain_length  # noqa: E402
+from emr.tasks.locomotion.offsets import SMPLX_TO_WORLD  # noqa: E402
+from emr.tasks.locomotion.result import LocomotionResult  # noqa: E402
+from emr.tasks.teleop.config import LocomotionTeleopConfig, classify_frame_role  # noqa: E402
+from emr.tasks.teleop.filters import (  # noqa: E402
     FlatLayout,
     SE3KalmanParams,
     flat_euro_step_xp,
@@ -48,7 +52,7 @@ from emr.tasks.teleop.filters import (
     quat_slerp_xp,
     rot_gate_step_xp,
 )
-from emr.tasks.teleop.types import (
+from emr.tasks.teleop.types import (  # noqa: E402
     FIVE_POINT_JOINTS,
     FOUR_POINT_JOINTS,
     CalibrationData,
@@ -1683,6 +1687,8 @@ class LocomotionTeleopRetargeter:
         jax.block_until_ready(self._compiled_step(self._make_initial_state_vec(self._q_default, False), dummy)[1])
         self._compile_s = time.perf_counter() - t0
         self._is_compiled = True
+        gc.collect()
+        trim_heap()
         return self._compile_s
 
     def _sparse_poses(self, frame: FullBodyFrame, jm: Mapping[str, str]) -> tuple[Pose, ...]:

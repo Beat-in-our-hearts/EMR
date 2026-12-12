@@ -10,22 +10,20 @@ import os
 import tempfile
 from dataclasses import dataclass, fields
 from pathlib import Path
+from typing import Any
 
 import numpy as np
-import torch
-import trimesh
 
-import emr.geometry.mesh as mesh_module
-import emr.robots.urdf_fk as urdf_fk_module
-from emr.geometry.mesh import (
-    sample_surface_spacing,
-    voxel_downsample_indices,
-    winding_number_torch,
-)
+from emr.paths import CACHE_DIR
 from emr.robots.config import FINGERS, PALM_KEYPOINTS, GeometryParams, RobotConfig
-from emr.robots.urdf_fk import KinematicTree
 
-_DERIVATION_SOURCES = (Path(__file__), Path(mesh_module.__file__), Path(urdf_fk_module.__file__))
+_PKG_ROOT = Path(__file__).resolve().parent.parent
+_DERIVATION_SOURCES = (
+    Path(__file__).resolve(),
+    _PKG_ROOT / "geometry" / "mesh.py",
+    _PKG_ROOT / "robots" / "urdf_fk.py",
+    _PKG_ROOT / "robots" / "urdf_xml.py",
+)
 _BURIED_OFFSET = 3e-4
 
 
@@ -89,7 +87,7 @@ class HandGeometry:
             )
 
 
-def cache_key(config: RobotConfig, tree: KinematicTree) -> str:
+def cache_key(config: RobotConfig, tree: Any) -> str:
     """Content hash of everything the derived geometry depends on."""
     h = hashlib.sha256()
     for src in _DERIVATION_SOURCES:
@@ -112,12 +110,12 @@ def _orthogonalize(v: np.ndarray, axis: np.ndarray) -> np.ndarray:
 
 
 class _Deriver:
-    def __init__(self, config: RobotConfig, tree: KinematicTree) -> None:
+    def __init__(self, config: RobotConfig, tree: Any) -> None:
         self.cfg, self.params, self.tree = config, config.geometry, tree
         self.rest = tree.forward_numpy(np.zeros((1, tree.num_joints)))[0]
-        self.probe = tree.forward_numpy(
-            np.random.default_rng(self.params.seed).uniform(tree.lower.numpy(), tree.upper.numpy())[None]
-        )[0]
+        lo = tree.lower_np if hasattr(tree, "lower_np") else tree.lower.numpy()
+        hi = tree.upper_np if hasattr(tree, "upper_np") else tree.upper.numpy()
+        self.probe = tree.forward_numpy(np.random.default_rng(self.params.seed).uniform(lo, hi)[None])[0]
         self.joints, self._meshes = {j.name: j for j in tree.joints}, {}
 
     def pose(self, link: str) -> np.ndarray:
@@ -145,7 +143,9 @@ class _Deriver:
     def flexion_velocity(self, joint: str, point: np.ndarray) -> np.ndarray:
         return _unit(self.cfg.flexion_sign * self.joint_velocity(joint, point))
 
-    def link_mesh(self, link: str, visual_fallback: bool = False) -> trimesh.Trimesh | None:
+    def link_mesh(self, link: str, visual_fallback: bool = False) -> Any | None:
+        import trimesh
+
         key = (link, use_visual := visual_fallback and not self.tree.collision[link])
         if key not in self._meshes:
             if not (
@@ -158,7 +158,7 @@ class _Deriver:
             self._meshes[key] = mesh
         return self._meshes[key]
 
-    def pad_meshes(self, link: str, visual_fallback: bool = False) -> list[tuple[str, trimesh.Trimesh]]:
+    def pad_meshes(self, link: str, visual_fallback: bool = False) -> list[tuple[str, Any]]:
         meshes = []
         for comp in self.cfg.pad_links_of(link):
             if (mesh := self.link_mesh(comp, visual_fallback)) is not None:
@@ -171,8 +171,12 @@ class _Deriver:
         return meshes
 
     def sample_union(
-        self, meshes: list[trimesh.Trimesh], spacing: float, cap: int | None
+        self, meshes: list[Any], spacing: float, cap: int | None
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        import torch
+
+        from emr.geometry.mesh import sample_surface_spacing, voxel_downsample_indices, winding_number_torch
+
         while True:
             pts, nrm, comp = [], [], []
             for k, mesh in enumerate(meshes):
@@ -292,7 +296,7 @@ def _abduction_signs(d: _Deriver) -> np.ndarray:
     return signs
 
 
-def derive_hand_geometry(config: RobotConfig, tree: KinematicTree) -> HandGeometry:
+def derive_hand_geometry(config: RobotConfig, tree: Any) -> HandGeometry:
     """Derive :class:`HandGeometry` for ``config`` (``tree`` must be float64)."""
     d, p = _Deriver(config, tree), config.geometry
     palm_n_world, palm_axis_world, pad_links = d.palm_normal_world(), d.palm_axis_world(), config.semantic_links
@@ -410,9 +414,21 @@ def derive_hand_geometry(config: RobotConfig, tree: KinematicTree) -> HandGeomet
     )
 
 
+def load_or_derive_hand_geometry(
+    config: RobotConfig, tree: Any, *, cache_dir: Path | None = None, rebuild: bool = False
+) -> HandGeometry:
+    """Load cached :class:`HandGeometry` without importing torch/trimesh, deriving and caching on miss."""
+    cache_file = Path(cache_dir or CACHE_DIR / "robots") / f"{config.name}_geometry_{cache_key(config, tree)}.npz"
+    if cache_file.is_file() and not rebuild:
+        return HandGeometry.load(cache_file)
+    geometry = derive_hand_geometry(config, tree)
+    geometry.save(cache_file)
+    return geometry
+
+
 def finger_pairs() -> list[tuple[int, int]]:
     """Finger pairs ``(i, j)`` (indices into FINGERS) of the self-collision term of Eq. 12."""
     return list(itertools.combinations(range(len(FINGERS)), 2))
 
 
-__all__ = ["HandGeometry", "cache_key", "derive_hand_geometry", "finger_pairs"]
+__all__ = ["HandGeometry", "cache_key", "derive_hand_geometry", "finger_pairs", "load_or_derive_hand_geometry"]

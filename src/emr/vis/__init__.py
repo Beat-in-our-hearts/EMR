@@ -1,25 +1,28 @@
 """Offscreen visualization: a torch z-buffer mesh rasterizer and MP4/GIF writers."""
 
-from emr.vis.render import (
-    Camera,
-    Scene,
-    bounding_sphere,
-    compose_panels,
-    draw_text,
-    frame_points,
-    look_at,
-)
-from emr.vis.video import pad_to_even, write_gif, write_mp4
+from __future__ import annotations
 
-__all__ = [
-    "Camera",
-    "Scene",
-    "bounding_sphere",
-    "compose_panels",
-    "draw_text",
-    "frame_points",
-    "look_at",
-    "pad_to_even",
-    "write_gif",
-    "write_mp4",
-]
+import importlib
+from typing import Any
+
+_LAZY = {
+    "Camera": "emr.vis.render",
+    "Scene": "emr.vis.render",
+    "bounding_sphere": "emr.vis.render",
+    "compose_panels": "emr.vis.render",
+    "draw_text": "emr.vis.render",
+    "frame_points": "emr.vis.render",
+    "look_at": "emr.vis.render",
+    "pad_to_even": "emr.vis.video",
+    "write_gif": "emr.vis.video",
+    "write_mp4": "emr.vis.video",
+}
+
+
+def __getattr__(name: str) -> Any:
+    if (mod := _LAZY.get(name)) is not None:
+        return getattr(importlib.import_module(mod), name)
+    raise AttributeError(f"module 'emr.vis' has no attribute {name!r}")
+
+
+__all__ = list(_LAZY)

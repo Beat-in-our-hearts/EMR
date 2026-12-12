@@ -17,8 +17,9 @@ from emr.tasks.hoi.types import HOIInput, SceneMap
 
 _HULL_POINTS: OrderedDict[tuple[tuple[int, ...], bytes], np.ndarray] = OrderedDict()
 _VERTEX_TREES: OrderedDict[tuple[tuple[int, ...], bytes], Any] = OrderedDict()
-_ROBOT_HEAD_MEMO: dict[tuple[str, str, int, str], dict[str, Any] | None] = {}
-_MAX_MESH_CACHE = 64
+_ROBOT_HEAD_MEMO: OrderedDict[tuple[str, str, int, str], dict[str, Any] | None] = OrderedDict()
+_MAX_MESH_CACHE = 16
+_MAX_HEAD_MEMO = 8
 
 OBJECT_DEFAULTS: dict[str, Any] = {
     "hold_lift_m": (0.005, 0.015),
@@ -416,6 +417,7 @@ def cached_robot_head(robot: str, torso: str, slabs: int) -> dict[str, Any] | No
     cfg_path = resolve_humanoid_config(robot)
     mkey = (str(cfg_path.resolve()), torso, int(slabs), str(paths.ASSETS_DIR))
     if mkey in _ROBOT_HEAD_MEMO:
+        _ROBOT_HEAD_MEMO.move_to_end(mkey)
         return None if (cached := _ROBOT_HEAD_MEMO[mkey]) is None else dict(cached)
     ckey = array_key("hoi_robot_head_v1", cfg_path, torso, int(slabs), robot_head_landmarks(robot))
 
@@ -445,6 +447,8 @@ def cached_robot_head(robot: str, torso: str, slabs: int) -> dict[str, Any] | No
     dat = cached_arrays("hoi_robot_head", ckey, build_head)
     if int(dat["is_none"][0]) == 1:
         _ROBOT_HEAD_MEMO[mkey] = None
+        if len(_ROBOT_HEAD_MEMO) > _MAX_HEAD_MEMO:
+            _ROBOT_HEAD_MEMO.popitem(last=False)
         return None
     meta = json.loads(bytes(dat["meta"]).decode("utf-8"))
     fit = {k: np.asarray(v, dtype=np.float64) for k, v in meta["fit"].items()}
@@ -466,6 +470,8 @@ def cached_robot_head(robot: str, torso: str, slabs: int) -> dict[str, Any] | No
         "pieces": pieces,
         "fixed_joints": tuple(meta["fixed_joints"]),
     }
+    if len(_ROBOT_HEAD_MEMO) > _MAX_HEAD_MEMO:
+        _ROBOT_HEAD_MEMO.popitem(last=False)
     return dict(out)
 
 

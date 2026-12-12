@@ -314,9 +314,16 @@ class _BaseHOIPipeline:
         return SceneMap(s, (0.0, 0.0, -dz)), ClipParams(s, s, dz, None, None, ankle)
 
     def _release_hand_programs(self) -> None:
-        if (maps := map_count()) is not None and maps > max((map_limit() or 65_530) - 8_000, 8_000):
-            (getattr(self, "_floating", None) or self.hands).release_programs()
+        from emr.prep import fast_prep
+        from emr.solvers.jax_setup import trim_heap
+
+        near_limit = (maps := map_count()) is not None and maps > max((map_limit() or 65_530) - 8_000, 8_000)
+        if not fast_prep() or near_limit:
+            self.hands.release_programs()
+            if (fl := getattr(self, "_floating", None)) is not None and fl is not self.hands.solver:
+                fl.release_programs()
             gc.collect()
+            trim_heap()
 
     def refit_mask(
         self, plan: Any, achieved: np.ndarray, part_poses: np.ndarray
@@ -350,12 +357,18 @@ class _BaseHOIPipeline:
         }
         if not (on := bool(self.config.get("refit", True))) or not mask.any():
             return fingers, {"solve_s": 0.0, "compile_s": 0.0}, {**diag, "refit": "off" if not on else "no misses"}
+        from emr.prep import fast_prep
+
+        if not fast_prep():
+            self._solver.release_programs()
         out = self.hands.refit(clip, plan, body.achieved_palm, mask, part_poses=body.object_poses)
         t0 = time.perf_counter()
         fingers = refit_fingers(
             fingers, out, mask, float(self.config.get("refit_sigma_frames", TWO_STAGE_DEFAULTS["refit_sigma_frames"]))
         )
         rt = self.hands.last_refit
+        if not fast_prep():
+            self._release_hand_programs()
         return (
             fingers,
             {"solve_s": rt["solve_s"] + time.perf_counter() - t0, "compile_s": rt["compile_s"]},
@@ -406,7 +419,9 @@ class TwoStagePipeline(_BaseHOIPipeline):
             timing["scene_solve_s"] + timing["hand_solve_s"] + timing["body_solve_s"] + timing["refit_solve_s"],
             timing["hand_compile_s"] + timing["body_compile_s"] + timing["refit_compile_s"],
         )
-        return self._result(
+        from emr.solvers.jax_setup import trim_heap
+
+        out = self._result(
             clip,
             scene,
             params,
@@ -418,6 +433,9 @@ class TwoStagePipeline(_BaseHOIPipeline):
             timing,
             diag,
         )
+        gc.collect()
+        trim_heap()
+        return out
 
 
 class HOIPipeline(_BaseHOIPipeline):
@@ -596,7 +614,9 @@ class HOIPipeline(_BaseHOIPipeline):
             timing["body_compile_s"] + timing.get("right_hand_compile_s", 0.0) + timing.get("left_hand_compile_s", 0.0),
         )
         fq = floating if floating is not None else plan_floating_q(plan, clip, self.hoi_cfg.hand_mirror)
-        return self._result(
+        from emr.solvers.jax_setup import trim_heap
+
+        out = self._result(
             clip,
             scene,
             params,
@@ -609,6 +629,9 @@ class HOIPipeline(_BaseHOIPipeline):
             diag,
             object_placement="lowest point and horizontal centre mapped by the scene map; real size; human orientation",
         )
+        gc.collect()
+        trim_heap()
+        return out
 
 
 class HOIFastPipeline(HOIPipeline):

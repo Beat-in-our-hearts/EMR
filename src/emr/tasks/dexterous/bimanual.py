@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from emr.datasets.grab import MIRROR_X
+MIRROR_X = np.diag([-1.0, 1.0, 1.0])
 
 ROBOT_LOCAL_MIRROR: dict[str, np.ndarray] = {
     k: np.diag([1.0, 1.0, -1.0] if k == "unitree_dex5" else [1.0, -1.0, 1.0])

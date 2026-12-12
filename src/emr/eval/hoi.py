@@ -145,7 +145,7 @@ def _part_extreme_verts(vertices: np.ndarray) -> np.ndarray:
             hv = v[ConvexHull(v).vertices]
         except Exception:
             hv = v
-        if len(_HULL_VERTS_MEMO) >= 64:
+        if len(_HULL_VERTS_MEMO) >= 32:
             _HULL_VERTS_MEMO.popitem(last=False)
         _HULL_VERTS_MEMO[key] = hv
     return _HULL_VERTS_MEMO[key]
@@ -293,7 +293,7 @@ class ObjectSDF:
                 out = cls(
                     d["origin"], float(d["pitch"]), d["grid"], json.loads(str(d["info"])) if "info" in d.files else {}
                 )
-            if len(_SDF_MEMO) >= 16:
+            if len(_SDF_MEMO) >= 4:
                 _SDF_MEMO.popitem(last=False)
             _SDF_MEMO[mkey] = out
             return out
@@ -353,7 +353,7 @@ class ObjectSDF:
                 tmp, origin=out.origin, pitch=np.asarray(out.pitch), grid=out.grid, info=np.asarray(json.dumps(info))
             )
             os.replace(tmp, path)
-            if len(_SDF_MEMO) >= 16:
+            if len(_SDF_MEMO) >= 4:
                 _SDF_MEMO.popitem(last=False)
             _SDF_MEMO[mkey] = out
         return out

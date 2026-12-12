@@ -221,9 +221,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.worker or not cores:
         if len(cores) == 1:
             pin_process_to_cores(cores)
-        import torch
-
-        torch.set_num_threads(1)
+        if "torch" in sys.modules:
+            sys.modules["torch"].set_num_threads(1)
         rows = run_clips(args, entries)
     else:
         per = max(int(args.clips_per_process), 1)

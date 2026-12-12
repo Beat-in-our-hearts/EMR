@@ -1,66 +1,45 @@
 """Unified hand-contact representation: contact force targets per region (Sec. 3.1, App. A)."""
 
-from emr.contact.anchors import (
-    DEFAULT_SMOOTH_WINDOW,
-    ContactAnchors,
-    extract_anchors,
-    region_activity,
-    region_charts,
-    region_faces,
-    snap_to_region,
-)
-from emr.contact.force_balance import (
-    BalanceConfig,
-    balance_forces,
-    force_weighted_centroid,
-    net_wrench,
-    nonnegative_lsq,
-    pressure_forces,
-)
-from emr.contact.pipeline import ContactPipelineConfig, anchors_from_source
-from emr.contact.postprocess import (
-    PostprocessConfig,
-    apply_pre_roll,
-    postprocess_activity,
-    postprocess_anchors,
-    remove_blinks,
-    synchronize_onsets,
-)
-from emr.contact.sources import (
-    DEFAULT_PROXIMITY_THRESHOLD,
-    GRAB_PROXIMITY_THRESHOLD,
-    ContactSource,
-    PrecomputedContact,
-    ProximityContact,
-    SourceKind,
-)
+from __future__ import annotations
 
-__all__ = [
-    "DEFAULT_PROXIMITY_THRESHOLD",
-    "DEFAULT_SMOOTH_WINDOW",
-    "GRAB_PROXIMITY_THRESHOLD",
-    "BalanceConfig",
-    "ContactAnchors",
-    "ContactPipelineConfig",
-    "ContactSource",
-    "PostprocessConfig",
-    "PrecomputedContact",
-    "ProximityContact",
-    "SourceKind",
-    "anchors_from_source",
-    "apply_pre_roll",
-    "balance_forces",
-    "extract_anchors",
-    "force_weighted_centroid",
-    "net_wrench",
-    "nonnegative_lsq",
-    "postprocess_activity",
-    "postprocess_anchors",
-    "pressure_forces",
-    "region_activity",
-    "region_charts",
-    "region_faces",
-    "remove_blinks",
-    "snap_to_region",
-    "synchronize_onsets",
-]
+import importlib
+from typing import Any
+
+_LAZY = {
+    "DEFAULT_SMOOTH_WINDOW": "emr.contact.anchors",
+    "ContactAnchors": "emr.contact.anchors",
+    "extract_anchors": "emr.contact.anchors",
+    "region_activity": "emr.contact.anchors",
+    "region_charts": "emr.contact.anchors",
+    "region_faces": "emr.contact.anchors",
+    "snap_to_region": "emr.contact.anchors",
+    "BalanceConfig": "emr.contact.force_balance",
+    "balance_forces": "emr.contact.force_balance",
+    "force_weighted_centroid": "emr.contact.force_balance",
+    "net_wrench": "emr.contact.force_balance",
+    "nonnegative_lsq": "emr.contact.force_balance",
+    "pressure_forces": "emr.contact.force_balance",
+    "ContactPipelineConfig": "emr.contact.pipeline",
+    "anchors_from_source": "emr.contact.pipeline",
+    "PostprocessConfig": "emr.contact.postprocess",
+    "apply_pre_roll": "emr.contact.postprocess",
+    "postprocess_activity": "emr.contact.postprocess",
+    "postprocess_anchors": "emr.contact.postprocess",
+    "remove_blinks": "emr.contact.postprocess",
+    "synchronize_onsets": "emr.contact.postprocess",
+    "DEFAULT_PROXIMITY_THRESHOLD": "emr.contact.sources",
+    "GRAB_PROXIMITY_THRESHOLD": "emr.contact.sources",
+    "ContactSource": "emr.contact.sources",
+    "PrecomputedContact": "emr.contact.sources",
+    "ProximityContact": "emr.contact.sources",
+    "SourceKind": "emr.contact.sources",
+}
+
+
+def __getattr__(name: str) -> Any:
+    if (mod := _LAZY.get(name)) is not None:
+        return getattr(importlib.import_module(mod), name)
+    raise AttributeError(f"module 'emr.contact' has no attribute {name!r}")
+
+
+__all__ = list(_LAZY)

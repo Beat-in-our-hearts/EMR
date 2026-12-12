@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 import numpy as np
-import torch
 from scipy.spatial import ConvexHull, QhullError
 
-from emr.geometry.mesh import point_mesh_distance_torch
+if TYPE_CHECKING:
+    import torch
 
 _MAX_PLANE_PAIRS = 1 << 24
 
@@ -14,9 +16,9 @@ _MAX_PLANE_PAIRS = 1 << 24
 class ConvexHullSDF:
     """Signed distance field of ``conv(points)``, negative inside."""
 
-    def __init__(self, points: np.ndarray | torch.Tensor, exact_outside: bool = False) -> None:
+    def __init__(self, points: np.ndarray | Any, exact_outside: bool = False) -> None:
         pts = (
-            (points.detach().cpu().numpy() if isinstance(points, torch.Tensor) else np.asarray(points))
+            (points.detach().cpu().numpy() if hasattr(points, "detach") else np.asarray(points))
             .astype(np.float64)
             .reshape(-1, 3)
         )
@@ -61,6 +63,8 @@ class ConvexHullSDF:
         return self.equations.shape[0] == 0
 
     def _tensors(self, ref: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        import torch
+
         key = (ref.device, ref.dtype)
         if key not in self._device_cache:
             eq = torch.as_tensor(self.equations, dtype=ref.dtype, device=ref.device)
@@ -74,6 +78,8 @@ class ConvexHullSDF:
 
     def lower_bound(self, x: torch.Tensor) -> torch.Tensor:
         """Plane bound ``max_i (n_i . x + b_i)`` ``[...]``: exact inside, a lower bound outside."""
+        import torch
+
         if self.is_empty:
             return torch.full(x.shape[:-1], float("inf"), dtype=x.dtype, device=x.device)
         normals_t, offsets, _, _ = self._tensors(x)
@@ -85,6 +91,8 @@ class ConvexHullSDF:
 
     def signed_distance(self, x: torch.Tensor, exact_within: float = float("inf")) -> torch.Tensor:
         """Signed distance ``[...]`` of query points ``x[..., 3]`` (negative inside)."""
+        import torch
+
         plane = self.lower_bound(x)
         if self.is_empty or not self.exact_outside:
             return plane
@@ -92,6 +100,8 @@ class ConvexHullSDF:
         outside = torch.nonzero((flat_plane > 0) & (flat_plane < exact_within)).squeeze(-1)
         if outside.numel() == 0:
             return plane
+        from emr.geometry.mesh import point_mesh_distance_torch
+
         _, _, verts, faces = self._tensors(x)
         return flat_plane.index_put((outside,), point_mesh_distance_torch(flat_x[outside], verts, faces)[0]).reshape(
             plane.shape

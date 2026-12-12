@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import dataclasses
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -57,7 +58,8 @@ GROUP = 4
 HAND_FLOOR = 8
 UNCHECKED = -2.0e3
 FOREARM_LINKS = ("elbow_link", "wrist_roll_link", "wrist_pitch_link", "wrist_yaw_link")
-_SPHERE_TABLE_MEMO: dict[Any, Any] = {}
+_SPHERE_TABLE_MEMO: OrderedDict[Any, Any] = OrderedDict()
+_SPHERE_TABLE_MEMO_MAX = 8
 BODY_DEFAULTS: dict[str, Any] = {
     "sc_rows": 24,
     "hand_sphere_max": 96,
@@ -477,6 +479,7 @@ def cached_sphere_table(
         None if planes is None else planes.tobytes(),
     )
     if mkey in _SPHERE_TABLE_MEMO:
+        _SPHERE_TABLE_MEMO.move_to_end(mkey)
         return _SPHERE_TABLE_MEMO[mkey]
     ckey = array_key(
         "hoi_sphere_table_v1",
@@ -514,6 +517,8 @@ def cached_sphere_table(
     _SPHERE_TABLE_MEMO[mkey] = out = SphereTable(
         **{f.name: (int(dat[f.name]) if f.type == "int" else dat[f.name]) for f in dataclasses.fields(SphereTable)}
     )
+    if len(_SPHERE_TABLE_MEMO) > _SPHERE_TABLE_MEMO_MAX:
+        _SPHERE_TABLE_MEMO.popitem(last=False)
     return out
 
 
@@ -1364,6 +1369,17 @@ class BodySolver:
         }
         self._build()
         self._compiled = ProgramCache(lambda key: False)
+
+    def release_programs(self) -> None:
+        """Drop compiled XLA body-solver programs and return freed heap pages to the OS."""
+        import gc
+        import jax
+        from emr.solvers.jax_setup import trim_heap
+
+        self._compiled.clear()
+        gc.collect()
+        jax.clear_caches()
+        trim_heap()
 
     def _hand_size(self) -> int:
         return GROUP * max(1, -(-int(self.cfg["hand_sphere_max"]) // GROUP))

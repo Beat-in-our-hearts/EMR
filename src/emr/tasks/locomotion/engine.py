@@ -33,6 +33,7 @@ constraints as a lean QP per IK step, with one compilation for any set of clips.
 
 from __future__ import annotations
 
+import gc
 import time
 import warnings
 from collections.abc import Sequence
@@ -40,15 +41,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import jax
-import jax.numpy as jnp
-import numpy as np
+from emr.solvers.jax_setup import configure_jax_env, enable_x64, trim_heap
 
-from emr.human.body import HumanMotion
-from emr.robots.humanoid import HumanoidConfig, HumanoidModel, farthest_points, load_humanoid
-from emr.solvers.jax_setup import configure_jax_env, enable_x64
-from emr.tasks.locomotion.config import LocomotionConfig, load_locomotion_config
-from emr.tasks.locomotion.result import LocomotionResult
+configure_jax_env()
+
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
+import numpy as np  # noqa: E402
+
+from emr.human.body import HumanMotion  # noqa: E402
+from emr.robots.humanoid import HumanoidConfig, HumanoidModel, farthest_points, load_humanoid  # noqa: E402
+from emr.tasks.locomotion.config import LocomotionConfig, load_locomotion_config  # noqa: E402
+from emr.tasks.locomotion.result import LocomotionResult  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -1087,6 +1091,8 @@ class LocomotionRetargeter:
             "keys": keys,
             "carry0": jax.jit(carry0).lower(jnp.zeros(nq).at[3].set(1.0), jnp.zeros(nv), jnp.zeros(n_ineq)).compile(),
         }
+        gc.collect()
+        trim_heap()
         return runner, time.perf_counter() - t0
 
     def _solve_packed_tape(
@@ -1228,6 +1234,8 @@ class LocomotionRetargeter:
                     {f"batch_{k}": float(v) for k, v in timing.items()},
                     meta,
                 )
+        gc.collect()
+        trim_heap()
         return [results[i] for i in range(len(motions))]
 
     def smooth(

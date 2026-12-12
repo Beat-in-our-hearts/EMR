@@ -2,15 +2,37 @@
 
 from __future__ import annotations
 
+import ctypes
 import gc
 import os
 import sys
 import weakref
 from typing import Any
 
-SINGLE_THREAD_XLA_FLAGS = "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+SINGLE_THREAD_XLA_FLAGS = (
+    "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+    " --xla_cpu_scheduler_type=CPU_SCHEDULER_TYPE_MEMORY_OPTIMIZED"
+)
 JAX_CACHE_ENV, JAX_CACHE_MAX_BYTES = "EMR_JAX_CACHE", 4 * 2**30
 MAP_LIMIT_DEFAULT, MAP_SPARE, FIRST_COMPILE_MAPS, MAX_COMPILE_FRACTION = 65_530, 5_000, 15_000, 0.35
+_LIBC_TRIM: Any = None
+
+
+def trim_heap() -> None:
+    """Return freed C/C++ heap arenas (e.g. after XLA compilation or cache drops) to the OS on Linux glibc."""
+    global _LIBC_TRIM
+    if sys.platform != "linux":
+        return
+    if _LIBC_TRIM is None:
+        try:
+            _LIBC_TRIM = ctypes.CDLL("libc.so.6").malloc_trim
+        except OSError:
+            _LIBC_TRIM = False
+    if _LIBC_TRIM:
+        try:
+            _LIBC_TRIM(0)
+        except Exception:
+            pass
 
 
 def configure_jax_env() -> None:
@@ -90,6 +112,7 @@ class ProgramBudget:
         if count is None:
             if n:
                 gc.collect()
+                trim_heap()
             self.dropped += n
             return n
         limit, self.peak = map_limit(), max(self.peak, count)
@@ -97,6 +120,7 @@ class ProgramBudget:
             self.largest = min(max(self.largest, count - self._mark), int(MAX_COMPILE_FRACTION * limit))
         if n:
             gc.collect()
+            trim_heap()
             count = map_count() or count
         cleared = False
         while count + self.largest + MAP_SPARE > limit:
@@ -109,6 +133,7 @@ class ProgramBudget:
 
                 jax.clear_caches()
                 gc.collect()
+                trim_heap()
                 cleared, self.cleared, count = True, self.cleared + 1, map_count() or count
                 print(f"program budget: cleared JAX caches ({count} of {limit} memory maps in use)", file=sys.stderr)
                 continue
@@ -116,6 +141,7 @@ class ProgramBudget:
             vc.drop(vk)
             n += 1
             gc.collect()
+            trim_heap()
             count = map_count() or count
         self._mark, self.dropped = count, self.dropped + n
         return n
@@ -198,4 +224,5 @@ __all__ = [
     "map_limit",
     "raw_map_limit",
     "set_cpu_device_count",
+    "trim_heap",
 ]

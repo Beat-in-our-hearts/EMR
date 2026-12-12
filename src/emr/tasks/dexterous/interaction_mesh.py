@@ -17,7 +17,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-CHUNK, MAX_COMPILED, N_KP = 64, 8, 21
+CHUNK, MAX_COMPILED, N_KP = 64, 2, 21
 CHAIN_EDGES = np.asarray(
     [
         (c[k], c[k + 1])
@@ -367,7 +367,7 @@ def _mesh_sample_tables(mesh: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray, 
     from emr.array_cache import array_key
     from emr.prep import Memo
 
-    _SAMPLE_MESH_MEMO = Memo(limit=32) if _SAMPLE_MESH_MEMO is None else _SAMPLE_MESH_MEMO
+    _SAMPLE_MESH_MEMO = Memo(limit=8) if _SAMPLE_MESH_MEMO is None else _SAMPLE_MESH_MEMO
     verts, faces = np.asarray(mesh.vertices, np.float64), np.asarray(mesh.faces, np.int64)
 
     def build():
@@ -1625,11 +1625,14 @@ class InteractionMeshRetargeter:
 
     def release(self) -> None:
         """Drop the compiled engines (rebuilt, and warmed up again, on the next clip)."""
+        from emr.solvers.jax_setup import trim_heap
+
         for obj in (self, *self._variants.values()):
             obj._compiled.clear()
         self._variants.clear()
         gc.collect()
         jax.clear_caches()
+        trim_heap()
 
     def _fast_model(self):
         if getattr(self, "_fm", None) is None:

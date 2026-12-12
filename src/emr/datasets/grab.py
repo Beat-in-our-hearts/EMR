@@ -7,6 +7,7 @@ import json
 import os
 import re
 import warnings
+from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -38,10 +39,26 @@ HandTemplate = Literal["auto", "subject", "mean"]
 Crop = Literal["contact", "none"]
 ManoLike = Any
 _WARNED_TEMPLATES: set[str] = set()
-_MESH_CACHE: dict[Path, trimesh.Trimesh] = {}
-_ADAPTER_CACHE: dict[tuple[str, str | None, bool], Any] = {}
-_BETA_ADAPTER_CACHE: dict[tuple, tuple[Any, np.ndarray, np.ndarray, np.ndarray]] = {}
-_MIRROR_OFFSET_CACHE: dict[tuple[str, str], np.ndarray] = {}
+_MESH_CACHE: OrderedDict[Path, trimesh.Trimesh] = OrderedDict()
+_ADAPTER_CACHE: OrderedDict[tuple[str, str | None, bool], Any] = OrderedDict()
+_BETA_ADAPTER_CACHE: OrderedDict[tuple, tuple[Any, np.ndarray, np.ndarray, np.ndarray]] = OrderedDict()
+_MIRROR_OFFSET_CACHE: OrderedDict[tuple[str, str], np.ndarray] = OrderedDict()
+_MESH_CACHE_MAX, _ADAPTER_CACHE_MAX, _BETA_ADAPTER_CACHE_MAX, _MIRROR_OFFSET_CACHE_MAX = 4, 2, 4, 16
+
+
+def _lru_put(cache: dict, key: Any, value: Any, limit: int) -> Any:
+    cache[key] = value
+    if isinstance(cache, OrderedDict):
+        cache.move_to_end(key)
+    while len(cache) > limit:
+        cache.pop(next(iter(cache)))
+    return value
+
+
+def _lru_touch(cache: dict, key: Any) -> Any:
+    if isinstance(cache, OrderedDict):
+        cache.move_to_end(key)
+    return cache[key]
 
 
 def resolve_grab_root(root: str | os.PathLike[str] | None = None) -> Path:
@@ -99,8 +116,8 @@ def load_mesh(path: Path) -> trimesh.Trimesh:
     """Mesh at ``path`` without processing (vertex order kept for the contact labels), cached."""
     key = path.resolve()
     if key not in _MESH_CACHE:
-        _MESH_CACHE[key] = trimesh.load(key, process=False, force="mesh")
-    return _MESH_CACHE[key]
+        return _lru_put(_MESH_CACHE, key, trimesh.load(key, process=False, force="mesh"), _MESH_CACHE_MAX)
+    return _lru_touch(_MESH_CACHE, key)
 
 
 def object_poses_from_params(global_orient: np.ndarray, transl: np.ndarray) -> np.ndarray:
@@ -247,8 +264,7 @@ class GrabEpisode:
 def _default_adapter(
     mano_dir: str | os.PathLike[str] | None, template: Path | None, template_name: str, mirror: bool = False
 ) -> Any:
-    import smplx
-    from emr.human.mano import ManoAdapter, resolve_mano_path
+    from emr.human.mano import ManoAdapter, load_mano_numpy, resolve_mano_path
 
     model_path = resolve_mano_path(mano_dir)
     key = (str(model_path.resolve()), None if template is None else str(template.resolve()), bool(mirror))
@@ -256,22 +272,24 @@ def _default_adapter(
         v_template = None if template is None else np.asarray(load_mesh(template).vertices)
         if mirror:
             if v_template is None:
-                left = smplx.MANO(
-                    model_path=str(model_path.with_name("MANO_LEFT.pkl")),
-                    is_rhand=False,
-                    use_pca=False,
-                    flat_hand_mean=True,
-                )
-                v_template = np.asarray(left.v_template.detach().cpu().numpy(), np.float64)
+                left = load_mano_numpy(model_path.with_name("MANO_LEFT.pkl"), flat_hand_mean=True, dtype=np.float32)
+                v_template = np.asarray(left.v_template, np.float64)
             v_template = v_template @ MIRROR_X
         try:
-            _ADAPTER_CACHE[key] = ManoAdapter(
-                model_path, flat_hand_mean=True, v_template=v_template, template_name=template_name
+            _lru_put(
+                _ADAPTER_CACHE,
+                key,
+                ManoAdapter(
+                    model_path, flat_hand_mean=True, v_template=v_template, template_name=template_name
+                ),
+                _ADAPTER_CACHE_MAX,
             )
         except ValueError as exc:
             if template is None:
                 raise
             raise ValueError(f"bad GRAB subject hand template {template_name}: {exc}") from exc
+    else:
+        _lru_touch(_ADAPTER_CACHE, key)
     return _ADAPTER_CACHE[key]
 
 
@@ -281,33 +299,31 @@ def beta_mano_adapter(
     """MANO layer of ``side`` shaped by ``betas`` (cached): ``(ManoAdapter, shaped template, root joint, hand_mean)``; a
     left hand gets the mirrored right-hand adapter, labelled ``label (mirrored)``.
     """
-    import smplx
-    import torch
-    from emr.human.mano import ManoAdapter, resolve_mano_path
+    from emr.human.mano import ManoAdapter, load_mano_numpy, resolve_mano_path
 
-    path, b = resolve_mano_path(mano_dir), np.asarray(betas, np.float64 if float64 else np.float32).reshape(10)
+    path = resolve_mano_path(mano_dir)
+    dt = np.float64 if float64 else np.float32
+    b = np.asarray(betas, dt).reshape(10)
     key = (str(path.resolve()), side, label, flat_hand_mean, float64, b.tobytes())
     if key not in _BETA_ADAPTER_CACHE:
-        kw = {"dtype": torch.float64} if float64 else {}
-        layer = smplx.MANO(
-            model_path=str(path if side == "right" else path.with_name("MANO_LEFT.pkl")),
-            is_rhand=side == "right",
-            use_pca=False,
+        layer = load_mano_numpy(
+            path if side == "right" else path.with_name("MANO_LEFT.pkl"),
             flat_hand_mean=flat_hand_mean,
-            **kw,
+            dtype=dt,
         )
-        with torch.no_grad():
-            shaped = layer.v_template + torch.einsum("vck,k->vc", layer.shapedirs, torch.as_tensor(b))
-            root = (layer.J_regressor[0] @ shaped).numpy().astype(np.float64)
-            tmpl = shaped.numpy().astype(np.float64)
-        hand_mean = layer.hand_mean.detach().cpu().numpy().astype(np.float64)
+        shaped = layer.v_template + np.einsum("vck,k->vc", layer.shapedirs, b)
+        root = (layer.J_regressor[0] @ shaped).astype(np.float64)
+        tmpl = shaped.astype(np.float64)
+        hand_mean = np.asarray(layer.hand_mean, dtype=np.float64).copy()
         adapter = ManoAdapter(
             path,
             flat_hand_mean=True,
             v_template=tmpl if side == "right" else tmpl @ MIRROR_X,
             template_name=label + (" (mirrored)" if side == "left" else ""),
         )
-        _BETA_ADAPTER_CACHE[key] = (adapter, tmpl, root, hand_mean)
+        _lru_put(_BETA_ADAPTER_CACHE, key, (adapter, tmpl, root, hand_mean), _BETA_ADAPTER_CACHE_MAX)
+    else:
+        _lru_touch(_BETA_ADAPTER_CACHE, key)
     return _BETA_ADAPTER_CACHE[key]
 
 
@@ -353,32 +369,31 @@ def resolved_hand_template(
 
 def mirror_translation_offset(mano_dir: Any, template_vertices: np.ndarray | None, key: str) -> np.ndarray:
     """Constant ``c`` with ``M v_left(theta, t) = v_right(M theta, 0) + M t + c`` (m)."""
-    import smplx
-    import torch
-    from emr.human.mano import resolve_mano_path
+    from emr.human.mano import load_mano_numpy, resolve_mano_path
 
     path = resolve_mano_path(mano_dir)
     ck = (str(path.resolve()), key)
     if ck not in _MIRROR_OFFSET_CACHE:
-        left = smplx.MANO(
-            model_path=str(path.with_name("MANO_LEFT.pkl")),
-            is_rhand=False,
-            use_pca=False,
+        left = load_mano_numpy(
+            path.with_name("MANO_LEFT.pkl"),
             flat_hand_mean=True,
-            **({} if template_vertices is None else {"v_template": np.asarray(template_vertices, np.float32)}),
+            v_template=None if template_vertices is None else np.asarray(template_vertices, np.float32),
+            dtype=np.float32,
         )
-        tl = left.v_template.detach().cpu().numpy()
-        right = smplx.MANO(
-            model_path=str(path),
-            is_rhand=True,
-            use_pca=False,
+        right = load_mano_numpy(
+            path,
             flat_hand_mean=True,
-            v_template=(tl @ MIRROR_X).astype(np.float32),
+            v_template=(left.v_template @ MIRROR_X).astype(np.float32),
+            dtype=np.float32,
         )
-        z = {k: torch.zeros(1, n) for k, n in (("betas", 10), ("global_orient", 3), ("hand_pose", 45), ("transl", 3))}
-        _MIRROR_OFFSET_CACHE[ck] = (
-            left(**z).vertices.detach().cpu().numpy()[0] @ MIRROR_X - right(**z).vertices.detach().cpu().numpy()[0]
-        ).mean(0)
+        z = {
+            k: np.zeros((1, n), dtype=np.float32)
+            for k, n in (("betas", 10), ("global_orient", 3), ("hand_pose", 45), ("transl", 3))
+        }
+        offset = (left(**z).vertices[0] @ MIRROR_X - right(**z).vertices[0]).mean(0).astype(np.float64)
+        _lru_put(_MIRROR_OFFSET_CACHE, ck, offset, _MIRROR_OFFSET_CACHE_MAX)
+    else:
+        _lru_touch(_MIRROR_OFFSET_CACHE, ck)
     return _MIRROR_OFFSET_CACHE[ck]
 
 

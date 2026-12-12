@@ -7,6 +7,7 @@ import json
 import os
 import re
 import weakref
+from collections import OrderedDict
 from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
@@ -34,7 +35,7 @@ from emr.datasets.grab import (
 ARCTIC_SOURCE_FPS, TOP_LABEL, DEFAULT_CROP_THRESHOLD = 30.0, 0, 0.010
 ARTICULATION_AXIS = np.array([0.0, 0.0, -1.0])
 _SEQUENCE = re.compile(r"^(s\d+)/([a-z]+)_(use|grab)_(\d+(?:_retake\d*)?)$")
-_OBJECT_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
+_OBJECT_CACHE: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
 _BODY_TREE_CACHE: weakref.WeakKeyDictionary[trimesh.Trimesh, tuple[cKDTree, np.ndarray, np.ndarray]] = (
     weakref.WeakKeyDictionary()
 )
@@ -92,12 +93,15 @@ def load_arctic_object(name: str, root: str | os.PathLike[str] | None = None) ->
             for body, sel in (("bottom", ~face_top), ("top", face_top))
             for sub in [mesh.submesh([np.flatnonzero(sel)], append=True)]
         }
+        if len(_OBJECT_CACHE) >= 4:
+            _OBJECT_CACHE.popitem(last=False)
         _OBJECT_CACHE[key] = {
             "mesh": mesh,
             "bodies": bodies,
             "labels": labels,
             "mesh_path": f"meta/object_vtemplates/{name}/mesh.obj",
         }
+    _OBJECT_CACHE.move_to_end(key)
     return _OBJECT_CACHE[key]
 
 

@@ -17,7 +17,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-MM, CHUNK, MAX_COMPILED, H_PAD = M.MM, 64, 8, 64
+MM, CHUNK, MAX_COMPILED, H_PAD = M.MM, 64, 2, 64
 skew, segment_params, clusters_of = M.skew, M.segment_params, M.clusters_of
 REF_KEYS = (
     "active",
@@ -1177,6 +1177,15 @@ class FraxRetargeter:
             comp._last_cfg = cfg
             return comp, 0.0
         t0 = time.perf_counter()
+        from emr.prep import fast_prep
+        from emr.solvers.jax_setup import trim_heap
+
+        if not fast_prep() and (len(self._surface) or len(self._project)):
+            self._surface.clear()
+            self._project.clear()
+            gc.collect()
+            jax.clear_caches()
+            trim_heap()
         self._compiled.make_room()
         comp = self._compiled[key] = _build(self.fm, cfg, self.settings)
         comp._last_cfg = cfg
@@ -1217,11 +1226,14 @@ class FraxRetargeter:
 
     def release(self) -> None:
         """Drop the compiled programs (rebuilt, and warmed up again, on the next clip)."""
+        from emr.solvers.jax_setup import trim_heap
+
         for c in (self._compiled, self._surface, self._project):
             c.clear()
         self._surface_m_mm = None
         gc.collect()
         jax.clear_caches()
+        trim_heap()
 
     def retarget(
         self,
@@ -1325,8 +1337,20 @@ class FraxRetargeter:
                 timing["filter_s"] + time.perf_counter() - t6,
             )
 
+        terms = terms_init = None
+        if log_costs:
+            t4 = time.perf_counter()
+            terms, terms_init = (
+                score_trajectory(self.model, ccfg, fr, q_raw, comp),
+                score_trajectory(self.model, ccfg, fr, fr["q_init"], comp),
+            )
+            timing["score_s"] = time.perf_counter() - t4
+        comp = None
+
         surface_info = surface_state = None
         if st.surface_iters > 0 and surface is not None:
+            from emr.prep import fast_prep
+            from emr.solvers.jax_setup import trim_heap
             from emr.tasks.dexterous.surface_polish import (
                 CHUNK as POLISH_CHUNK,
                 TAIL_CHUNK,
@@ -1360,6 +1384,12 @@ class FraxRetargeter:
                 tuple(np.shape(fr["c"])[1:]),
             )
             if (progs := self._surface.lookup(sig)) is None:
+                if not fast_prep() and not keep_state and not windowed and (len(self._compiled) or len(self._project)):
+                    self._compiled.clear()
+                    self._project.clear()
+                    gc.collect()
+                    jax.clear_caches()
+                    trim_heap()
                 self._surface.make_room()
                 self._surface_m_mm = cfg.self_margin_mm if self._surface_m_mm is None else self._surface_m_mm
                 progs = self._surface[sig] = {
@@ -1486,6 +1516,15 @@ class FraxRetargeter:
 
         project_info, proj_obj = None, (object_sdf if project_object is None else project_object)
         if not skip_project and st.parts_project_iters > 0 and proj_obj is not None and hasattr(proj_obj, "num_parts"):
+            from emr.prep import fast_prep
+            from emr.solvers.jax_setup import trim_heap
+
+            if not fast_prep() and not keep_state and not windowed and (len(self._compiled) or len(self._surface)):
+                self._compiled.clear()
+                self._surface.clear()
+                gc.collect()
+                jax.clear_caches()
+                trim_heap()
             q, project_info, proj_c, proj_s = self.project_trajectory(q, fr, proj_obj)
             timing["compile_s"] += proj_c
             timing["project_s"] = proj_s
@@ -1505,12 +1544,7 @@ class FraxRetargeter:
             object_info["parts"] = object_sdf.info()
 
         if log_costs:
-            t4 = time.perf_counter()
-            terms, terms_init = (
-                score_trajectory(self.model, ccfg, fr, q_raw, comp),
-                score_trajectory(self.model, ccfg, fr, fr["q_init"], comp),
-            )
-            timing["score_s"] = time.perf_counter() - t4
+            assert terms is not None and terms_init is not None
             s_loc, s_world = (
                 np.where(act[..., None], terms["s_local"], np.nan),
                 np.where(act[..., None], terms["s_world"], np.nan),
@@ -1578,6 +1612,9 @@ class FraxRetargeter:
             **({"surface_polish": surface_info} if surface_info is not None else {}),
             **({"parts_project": project_info} if project_info is not None else {}),
         }
+        from emr.solvers.jax_setup import trim_heap
+
+        trim_heap()
         return RetargetResult(
             q=q,
             q_raw=q_raw,

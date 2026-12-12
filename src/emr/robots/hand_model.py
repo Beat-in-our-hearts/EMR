@@ -18,9 +18,8 @@ from emr.geometry.rotations import (
     transform_points,
 )
 from emr.geometry.segments import segment_segment_distance
-from emr.paths import CACHE_DIR
 from emr.robots.config import FINGERS, RobotConfig, resolve_config_path
-from emr.robots.pad_geometry import HandGeometry, cache_key, derive_hand_geometry, finger_pairs
+from emr.robots.pad_geometry import HandGeometry, finger_pairs, load_or_derive_hand_geometry
 from emr.robots.urdf_fk import KinematicTree, aa_to_matrix_np
 
 _PALM_TEST_AXIS_POINTS = 5
@@ -206,12 +205,7 @@ class RobotHand(torch.nn.Module):
         """Build from ``configs/<name>.json`` (or a JSON path); geometry is cached."""
         cfg = RobotConfig.load(resolve_config_path(config))
         tree = KinematicTree.from_urdf(cfg.urdf_path, dtype=torch.float64, coupling=cfg.joint_coupling)
-        cache_file = Path(cache_dir or CACHE_DIR / "robots") / f"{cfg.name}_geometry_{cache_key(cfg, tree)}.npz"
-        if cache_file.is_file() and not rebuild:
-            geometry = HandGeometry.load(cache_file)
-        else:
-            geometry = derive_hand_geometry(cfg, tree)
-            geometry.save(cache_file)
+        geometry = load_or_derive_hand_geometry(cfg, tree, cache_dir=cache_dir, rebuild=rebuild)
         hand = cls(cfg, tree, geometry, dtype=dtype)
         return hand.to(device) if device is not None else hand
 

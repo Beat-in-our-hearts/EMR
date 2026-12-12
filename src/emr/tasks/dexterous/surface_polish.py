@@ -316,7 +316,7 @@ def grid_args(grid: Any) -> tuple:
     global _GRID_ARGS_MEMO
     from emr.prep import Memo
 
-    _GRID_ARGS_MEMO = Memo(limit=8) if _GRID_ARGS_MEMO is None else _GRID_ARGS_MEMO
+    _GRID_ARGS_MEMO = Memo(limit=2) if _GRID_ARGS_MEMO is None else _GRID_ARGS_MEMO
     return (
         (_grid_args(grid) if len(grid) != 1 else grid_args(grid[0]))
         if isinstance(grid, (list, tuple))

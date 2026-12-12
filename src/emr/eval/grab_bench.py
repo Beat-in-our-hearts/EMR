@@ -8,6 +8,7 @@ import json
 import os
 import re
 import time
+from collections import OrderedDict
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,8 @@ from emr.paths import CACHE_DIR, CONFIG_DIR, PACKAGE_DIR, REPO_ROOT
 
 GRAB_MODE, GRAB_CACHE_VERSION, RESULT_VERSION = "grab", 1, 3
 GRAB_CACHE_SUBDIR, SOLID_CACHE_SUBDIR, PEN_FILL_MODES = "grab_anchors", "solids", ("cavity", "none")
-_SOLID_MEMO: dict[str, FilledSolid] = {}
+_SOLID_MEMO: OrderedDict[str, FilledSolid] = OrderedDict()
+_SOLID_MEMO_MAX = 4
 DEFAULT_MANIFEST = CONFIG_DIR / "datasets" / "grab_manifest.json"
 
 
@@ -155,6 +157,9 @@ def scoring_solid(
     if path is not None and (stale or not path.is_file()):
         _atomic_save_npz(path, **solid.to_npz_dict())
     _SOLID_MEMO[key] = solid
+    _SOLID_MEMO.move_to_end(key)
+    while len(_SOLID_MEMO) > _SOLID_MEMO_MAX:
+        _SOLID_MEMO.popitem(last=False)
     return solid
 
 

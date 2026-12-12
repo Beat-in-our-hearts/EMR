@@ -101,7 +101,7 @@ def reduced_parts(
 
     if (cache_dir := array_cache_dir()) is None:
         return unpack()
-    _REDUCED_MEMO = Memo(limit=32) if _REDUCED_MEMO is None else _REDUCED_MEMO
+    _REDUCED_MEMO = Memo(limit=8) if _REDUCED_MEMO is None else _REDUCED_MEMO
     res, ids = _REDUCED_MEMO.get((str(cache_dir), key), unpack)
     return [(p.copy(), h.copy(), err) for p, h, err in res], list(ids)
 
@@ -325,7 +325,7 @@ def cavity_plug_parts(
 
     if (cache_dir := array_cache_dir()) is None or not isinstance(getattr(solid, "filled", None), np.ndarray):
         return _cavity_plug_parts_uncached(solid, min_depth_m, max_planes=max_planes, max_parts=max_parts, step=step)
-    _PLUG_PARTS_MEMO = Memo(limit=16) if _PLUG_PARTS_MEMO is None else _PLUG_PARTS_MEMO
+    _PLUG_PARTS_MEMO = Memo(limit=4) if _PLUG_PARTS_MEMO is None else _PLUG_PARTS_MEMO
     key = array_key(
         (_cavity_plug_parts_uncached, reduced_part_planes, _merged_equations, farthest_normals),
         np.asarray(solid.origin, np.float64),
@@ -434,7 +434,7 @@ def load_object_parts(directory: Any, name: str) -> list[np.ndarray]:
     if not files:
         raise FileNotFoundError(f"no convex parts for object {name!r} under {folder.name}")
     if _LOAD_PARTS_MEMO is None:
-        _LOAD_PARTS_MEMO = Memo(limit=64)
+        _LOAD_PARTS_MEMO = Memo(limit=8)
     key = (
         str(folder.resolve()),
         tuple((str(f), st.st_mtime_ns, st.st_size) for f, st in ((f, f.stat()) for f in files)),
