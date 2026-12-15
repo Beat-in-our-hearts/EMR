@@ -339,6 +339,8 @@ def _checkout(repo: str, commit: str, src: Path, sparse: list[str] | None = None
             "--quiet",
             "--filter=blob:none",
             "--no-checkout",
+            "--config",
+            "core.autocrlf=false",  # keep the pinned bytes (Git for Windows defaults to true)
             *(["--sparse"] if sparse is not None else []),
             repo,
             str(src),
