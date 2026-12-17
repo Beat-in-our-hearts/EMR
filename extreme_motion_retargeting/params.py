@@ -115,6 +115,9 @@ ROBOTS: dict[str, RobotEntry] = {
         "LinkerBot Linker Hand O6 right hand, 6 actuated DoF + 5 linear mimic joints (vendor URDF plus fingertip / "
         "DIP / thumb IP frames and convex collision shells, scripts/setup/derive_linker_hand.py)"),
     # ---- humanoids
+    "kepler_k2": RobotEntry(
+        "humanoid", "implemented", "robots/kepler_k2/k2_28.urdf", "robots/kepler_k2.json",
+        "kepler_k2_local", "Kepler K2, 28 DoF (12 leg, 2 waist, 14 arm)"),
     "unitree_g1": RobotEntry(
         "humanoid", "implemented", "robots/unitree_g1/g1_29dof_rev_1_0.urdf", "robots/unitree_g1.json",
         "unitree_ros", "Unitree G1, 29 DoF"),
@@ -203,6 +206,8 @@ TASKS: dict[str, TaskEntry] = {
     "locomotion": TaskEntry(
         "implemented", "extreme_motion_retargeting.tasks.locomotion",
         {("smplx", "unitree_g1"): "locomotion/smplx_to_unitree_g1.json",
+         ("smplx", "kepler_k2"): "locomotion/smplx_to_kepler_k2.json",
+         ("soma", "kepler_k2"): "locomotion/soma_to_kepler_k2.json",
          ("smplx", "unitree_h2"): "locomotion/smplx_to_unitree_h2.json",
          ("smplx", "agibot_a3"): "locomotion/smplx_to_agibot_a3.json",
          ("soma", "unitree_g1"): "locomotion/soma_to_unitree_g1.json",

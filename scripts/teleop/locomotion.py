@@ -77,6 +77,7 @@ _SYNTHETIC_SMPLX_JOINTS: tuple[tuple[str, int, tuple[float, float, float]], ...]
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--robot", choices=SHIPPED_LOCOMOTION_ROBOTS, default="unitree_g1", help="target humanoid robot")
+    ap.add_argument("--upper-body-only", action="store_true", help="K2 full mode: fix the base and legs")
     ap.add_argument("--mode", choices=("full", "five_point", "four_point"), default="full", help="streaming tracker input mode")
     ap.add_argument(
         "--omit-root-pos",
@@ -329,6 +330,7 @@ def build_teleop_config(args: argparse.Namespace, human_model: str) -> Locomotio
     overrides: dict[str, Any] = {
         "self_collision": bool(args.self_collision),
         "floor_constraint": not bool(args.no_floor),
+        "upper_body_only": args.upper_body_only,
     }
     if args.ee_pos_weight is not None:
         overrides["ee_pos_weight"] = float(args.ee_pos_weight)
@@ -489,6 +491,7 @@ def summarize_ee_errors(
         "ee_rot_mean_deg": er_mean,
         "ee_rot_max_deg": er_max,
         "converged_rate": converged_rate,
+        "qp_converged_rate": float(np.mean([s.qp_converged for s in steps])),
         "per_target": per_target,
     }
 
@@ -643,6 +646,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     human_meta = dict(motion.meta) if motion.meta else {"dataset": "custom", "clip": clip_name}
     result_meta: dict[str, Any] = {
         "mode": args.mode,
+        "upper_body_only": cfg.upper_body_only,
         "omit_root_pos": bool(args.omit_root_pos),
         "human_model": motion.human_model,
         "human_meta": human_meta,
@@ -672,6 +676,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     summary: dict[str, Any] = {
         "robot": cfg.robot,
         "mode": args.mode,
+        "upper_body_only": cfg.upper_body_only,
         "omit_root_pos": bool(args.omit_root_pos),
         "clip": clip_name,
         "frames": int(loco_res.num_frames),

@@ -100,7 +100,17 @@ class HumanoidConfig:
                 spheres[name] = entry
                 continue
             spheres[name] = entry["source"]
-            if "self_collision" in entry:
+            if entry.get("pairs_from_fit"):
+                import yaml
+
+                # A clean checkout can parse the config before the local fit exists.
+                try:
+                    fit = resolve_sphere_source(entry["source"])
+                except FileNotFoundError:
+                    continue
+                pairs_data = yaml.safe_load(fit.read_text(encoding="utf-8"))["meta"]["self_collision"]
+                sphere_pairs[name] = tuple(tuple(pair) for pair in pairs_data["kept_pairs"])
+            elif "self_collision" in entry:
                 own = entry["self_collision"]
                 sphere_pairs[name] = expand_link_pairs([tuple(p) for p in own.get("pairs", [])],
                                                        bool(own.get("mirror", False)))

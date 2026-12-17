@@ -49,10 +49,13 @@ EMR retargets human motion to robots, kinematically, for three tasks:
 
 ## Supported models
 
+[Kepler K2 reproduction and port](docs/K2.md) targets **EMR v0.1.9.2**
+(`release/0.1`, `ba45136`). K2 requires locally supplied assets.
+
 | | Supported |
 |---|---|
 | Human models | SOMA (default for locomotion), SMPL-X with hands, MANO |
-| Humanoids | Unitree G1 (29 DoF), Unitree H2 (31 DoF), X-Humanoid Tien Kung 3.0 (31 DoF), AgiBot Lingxi X2 Ultra (31 DoF), AgiBot Expedition A3 (31 DoF), Booster K1 (22 DoF), Booster T1 (29 DoF), RoboParty RP1 (28 DoF), LimX Dynamics Oli (31 DoF), Fourier N1 (23 DoF), EngineAI PM01 Edu (24 DoF), EngineAI T800 (25 DoF) |
+| Humanoids | [Kepler K2](docs/K2.md) (28 DoF), Unitree G1 (29 DoF), Unitree H2 (31 DoF), X-Humanoid Tien Kung 3.0 (31 DoF), AgiBot Lingxi X2 Ultra (31 DoF), AgiBot Expedition A3 (31 DoF), Booster K1 (22 DoF), Booster T1 (29 DoF), RoboParty RP1 (28 DoF), LimX Dynamics Oli (31 DoF), Fourier N1 (23 DoF), EngineAI PM01 Edu (24 DoF), EngineAI T800 (25 DoF) |
 | Robot hands | SHARPA Wave (22 DoF), Unitree Dex5-1 (20 DoF), Wuji Hand 2.2 (20 DoF), RoboParty RP Hand (DH116S, 6 actuated + 5 coupled), LinkerBot Linker Hand L20 (16 actuated + 5 coupled), Linker Hand O6 (6 actuated + 5 coupled) |
 | Humanoids with hands (HOI) | G1 or H2 with SHARPA Wave or Dex5-1 hands, RoboParty RP1 with RP Hand |
 

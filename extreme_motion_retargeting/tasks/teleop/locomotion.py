@@ -43,7 +43,7 @@ from extreme_motion_retargeting.tasks.teleop.types import (
 import jax
 import jax.numpy as jnp
 from frax.ik import DiffIKSolver, FloorConstraint, JointLimits, SelfCollisionConstraint
-from frax.ik.constraints import InequalityConstraint
+from frax.ik.constraints import EqualityConstraint, InequalityConstraint
 from frax.ik.solver import SolverState
 from frax.ik.tasks import Task, offset_transforms_and_jacobians
 from frax.utils.rotation_utils import orientation_error_quat, quat_wxyz_to_rmat, rmat_to_quat_wxyz
@@ -325,6 +325,18 @@ class _RotationGate:
         self._quat = np.where(reject[:, None], self._quat, quat)
         self._held = np.where(reject, held, 0.0)
         return self._quat.copy()
+
+
+@jax.tree_util.register_static
+class _FixedLowerBody(EqualityConstraint):
+    """Hold the free base and twelve leg velocities at zero inside every QP."""
+
+    def __init__(self, robot: Any) -> None:
+        self.robot = robot
+        self.num_rows = robot.nv_floating + 12
+
+    def rows(self, q: jax.Array, ref: Any) -> tuple[jax.Array, jax.Array]:
+        return jnp.eye(self.num_rows, self.robot.nv, dtype=q.dtype), jnp.zeros(self.num_rows, dtype=q.dtype)
 
 
 @jax.tree_util.register_static
@@ -838,7 +850,16 @@ class LocomotionTeleopRetargeter:
         pair_arr = np.asarray(pairs, dtype=np.int64)
         pair_margin: float | np.ndarray = margin
         if sc.zero_pose_clearance:
-            d0 = _numpy_capsule_zero_distances(self._zero_tfs, joint_arr, p0_arr, p1_arr, r_arr, pair_arr)
+            tfs = self._zero_tfs
+            if sc.clearance_pose:
+                q = np.array(self._robot.default_configuration, dtype=float)
+                for name, angle in sc.clearance_pose:
+                    i = self._model.joint_names.index(name)
+                    if not self._q_min[i] <= angle <= self._q_max[i]:
+                        raise ValueError(f"clearance_pose angle outside limits for {name}")
+                    q[self._robot.nq_floating + i] = angle
+                tfs = np.asarray(self._robot.joint_to_world_transforms(jnp.asarray(q)))
+            d0 = _numpy_capsule_zero_distances(tfs, joint_arr, p0_arr, p1_arr, r_arr, pair_arr)
             pair_margin = np.minimum(margin, d0)
         return CapsuleSelfCollision(
             self._robot,
@@ -1051,13 +1072,20 @@ class LocomotionTeleopRetargeter:
             step_constraints.append(_JointAccelLimit(robot, penalty=cfg.joint_accel_penalty))
         init_constraints = [_StepJointLimits(robot, q_min, q_max, v_max, gain=base.joint_limit_gain), *barriers]
 
+        if cfg.upper_body_only:
+            if self._model.joint_names[12:14] != ("waist_roll", "waist_yaw"):
+                raise ValueError("K2 requires 12 leg joints before the waist")
+            lock = _FixedLowerBody(robot)
+            step_constraints.append(lock)
+            init_constraints.append(lock)
+
         tasks: list[Task] = [OffsetFrameTask(robot, self._frame_joints, self._frame_offsets)]
 
         if cfg.posture_weight > 0.0:
             tasks.append(self._build_posture_task())
 
         self._has_stance_lock = False
-        if cfg.causal_stance_lock and robot.has_collision_data:
+        if cfg.causal_stance_lock and robot.has_collision_data and not cfg.upper_body_only:
             foot_points = self._model.floor_points()
             cl = base.contact_lock
             if foot_points and len(foot_points) == len(cl.ankles):
@@ -1152,6 +1180,21 @@ class LocomotionTeleopRetargeter:
         root_z_scale = float(cfg.root_z_weight_scale)
         base_rot_w_np = self._base_rot_weights
 
+        if cfg.upper_body_only:
+            q_default_np[7:19] = 0.0
+            q_default_np[2] += base.floor.margin
+            fixed_targets = (self._zero_tfs[self._frame_joints] @ self._frame_offsets)[:, :3, 3].copy()
+            fixed_targets[:, 2] += base.floor.margin
+            arm_targets = []
+            for side, prefix in enumerate(("left", "right")):
+                ids = [next(i for i, f in enumerate(cfg.frames) if f.robot == prefix + suffix)
+                       for suffix in ("_shoulder_yaw", "_elbow_pitch", "_wrist_yaw")]
+                pts = self._arm_points_zero(side)
+                lengths = np.linalg.norm(np.diff(pts[:3], axis=0), axis=1)
+                arm_targets.append((*ids, pts[0] - self._root_pos_zero, lengths))
+            self._fixed_lower = q_default_np[:19].copy()
+            self._leg_frames = {i for i, f in enumerate(cfg.frames) if f.robot in self._model.joint_names[:12]}
+
         solver = self._solver
         init_solver = self._init_solver
 
@@ -1171,6 +1214,34 @@ class LocomotionTeleopRetargeter:
             s_leg, s_up, dz, z_floor = cal_vec[0], cal_vec[1], cal_vec[2], cal_vec[3]
             rmats_h = jax.vmap(quat_wxyz_to_rmat)(quat_h)
             rmats = rmats_h @ jnp.asarray(rot_offsets_np, dtype=pos_h.dtype)
+
+            if cfg.upper_body_only:
+                # Retain chest twist relative to pelvis. Map the two measured
+                # bone directions onto K2 lengths, independent of user height.
+                inv = rmats[root_idx].T
+                rmats = inv @ rmats
+                targets = jnp.asarray(fixed_targets)
+                for i in self._leg_frames:
+                    rmats = rmats.at[i].set(jnp.eye(3))
+                # K2 has roll then yaw, with no waist pitch. Anchor both
+                # shoulders to an attainable chest orientation.
+                chest = rmats[chest_frame_idx]
+                roll = jnp.clip(jnp.arctan2(-chest[1, 2], chest[2, 2]), q_min[12], q_max[12])
+                yaw = jnp.clip(jnp.arctan2(-chest[0, 1], chest[0, 0]), q_min[13], q_max[13])
+                cr, sr = jnp.cos(roll), jnp.sin(roll)
+                cy, sy = jnp.cos(yaw), jnp.sin(yaw)
+                waist = jnp.array([[cy, -sy, 0.], [cr*sy, cr*cy, -sr], [sr*sy, sr*cy, cr]])
+                rmats = rmats.at[chest_frame_idx].set(waist)
+                for shoulder, elbow, wrist, offset, lengths in arm_targets:
+                    a = pos_h[elbow] - pos_h[shoulder]
+                    b = pos_h[wrist] - pos_h[elbow]
+                    reach = (a * lengths[0] / jnp.maximum(jnp.linalg.norm(a), 1e-7)
+                             + b * lengths[1] / jnp.maximum(jnp.linalg.norm(b), 1e-7))
+                    if cfg.workspace_clamp:
+                        reach = _jax_project_ball(reach, jnp.zeros(3), 0.985 * lengths.sum())
+                    anchor = targets[root_idx] + rmats[chest_frame_idx] @ jnp.asarray(offset)
+                    targets = targets.at[wrist].set(anchor + inv @ reach)
+                return targets, rmats, jnp.asarray(base_pos_w_np)
 
             leg_targets = jnp.stack(
                 [
@@ -1355,8 +1426,9 @@ class LocomotionTeleopRetargeter:
                 is_four_point,
             )
             q0 = jnp.asarray(q_default_np, dtype=jnp.float64)
-            q0 = q0.at[:3].set(f_pos[root_idx])
-            q0 = q0.at[3:7].set(rmat_to_quat_wxyz(f_rmat[root_idx]))
+            if not cfg.upper_body_only:
+                q0 = q0.at[:3].set(f_pos[root_idx])
+                q0 = q0.at[3:7].set(rmat_to_quat_wxyz(f_rmat[root_idx]))
             s0 = init_solver.init(q0)
             ref0 = {
                 "frame_pos": f_pos,
@@ -1368,6 +1440,9 @@ class LocomotionTeleopRetargeter:
                 "dt": jnp.float64(1.0 / init_gain),
             }
             conv_state, _ = init_solver.converge(s0, ref0, max_iters=35, dt_max=1.0 / init_gain, tol=1e-3)
+            if cfg.upper_body_only:
+                q_init = conv_state.q.at[:19].set(q0[:19])
+                conv_state = conv_state._replace(q=q_init.at[7:].set(jnp.clip(q_init[7:], q_min, q_max)))
             x0, y0, z0 = conv_state.qp_warm_start
             z0 = jnp.concatenate([z0, jnp.zeros(solver.n_ineq - init_solver.n_ineq, dtype=z0.dtype)])
             v_zero = jnp.zeros((substeps, robot.nv), dtype=jnp.float64)
@@ -1431,11 +1506,20 @@ class LocomotionTeleopRetargeter:
                 }
                 next_s, v_step, info = solver.step(SolverState(q=q_cur, qp_warm_start=ws_cur), ref, dt)
                 q_cur = next_s.q
+                if cfg.upper_body_only:
+                    # Remove numerical residuals from the hard equality.
+                    q_cur = q_cur.at[:19].set(state.q[:19])
                 ws_cur = next_s.qp_warm_start
                 qp_conv = qp_conv & jnp.asarray(info.qp_converged, dtype=jnp.bool_)
                 v_steps.append(v_step)
                 v_done = v_done + v_step
 
+            if cfg.upper_body_only:
+                # ElastiQP relaxes inequalities. Enforce bounds in the carried
+                # state before measuring end-effector errors.
+                lower = jnp.maximum(q_min, state.q[7:] - dt * v_max)
+                upper = jnp.minimum(q_max, state.q[7:] + dt * v_max)
+                q_cur = q_cur.at[7:].set(jnp.clip(q_cur[7:], lower, upper))
             v_out = jnp.stack(v_steps, axis=0)
             ee_pos, ee_quat, ee_pos_err, ee_rot_err = compute_ee_metrics(q_cur, f_pos, f_rmat)
             next_state = _StreamingKernelState(q=q_cur, qp_warm_start=ws_cur, v_prev=v_out)
@@ -1656,6 +1740,8 @@ class LocomotionTeleopRetargeter:
             q_init[7:] = np.clip(q_init[7:], self._q_min, self._q_max)
             self._explicit_q0 = True
 
+        if self.config.upper_body_only:
+            q_init[:19] = self._fixed_lower
         self._q_prev = q_init.copy()
         self._kernel_state: _StreamingKernelState | None = None
 
@@ -1798,11 +1884,14 @@ class LocomotionTeleopRetargeter:
         jpos = self._gated_joint_positions(frame, dt)
         raw = np.empty((m_frames + 1, 7), dtype=np.float64)
         for i, spec in enumerate(cfg.frames):
+            if cfg.upper_body_only and i in self._leg_frames:
+                raw[i] = (0, 0, 0, 1, 0, 0, 0)
+                continue
             raw[i, :3] = jpos[spec.human]
             raw[i, 3:7] = self._resolve_joint_quat(frame, spec.rot_joint)
 
         hip_names = base.scaling.hip_center
-        if all(h in frame.joints for h in hip_names):
+        if not cfg.upper_body_only and all(h in frame.joints for h in hip_names):
             hip_pos = np.mean([jpos[h] for h in hip_names], axis=0)
         else:
             hip_pos = raw[self._root_idx, :3]
@@ -2228,6 +2317,7 @@ class LocomotionTeleopRetargeter:
             latency_ms=latency_ms,
             converged=converged,
             step_index=idx,
+            qp_converged=qp_conv_bool,
         )
 
     def retarget_stream(

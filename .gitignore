@@ -11,6 +11,7 @@ GEMINI.md
 !/docs/INSTALL.md
 !/docs/GETTING_STARTED.md
 !/docs/TELEOP.md
+!/docs/K2.md
 !/docs/benchmarks/
 !/docs/media/
 worktrees/
@@ -79,6 +80,8 @@ third_party/
 
 # ---- EMR roots: fetched robot assets (docs/ASSETS.md) and derived caches, rebuilt on demand ----
 /assets/
+# Also ignore legacy K2 fits copied from a workstation.
+/extreme_motion_retargeting/configs/robots/collision/kepler_k2*.yml
 /cache/
 
 # ---- Local working folders (not part of EMR) ----

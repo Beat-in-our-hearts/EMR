@@ -24,7 +24,7 @@ from extreme_motion_retargeting import params, paths
 
 REPO = paths.REPO_ROOT
 CONFIGS = paths.CONFIG_DIR
-HUMANOIDS = ("unitree_g1", "unitree_h2", "tienkung", "agibot_x2", "agibot_a3", "booster_k1", "booster_t1",
+HUMANOIDS = ("kepler_k2", "unitree_g1", "unitree_h2", "tienkung", "agibot_x2", "agibot_a3", "booster_k1", "booster_t1",
              "roboparty_rp1", "limx_oli", "fourier_n1", "engineai_pm01", "engineai_t800")
 HANDS = ("sharpa_wave", "unitree_dex5", "wuji_hand2", "rp_hand", "linker_hand_l20", "linker_hand_o6")
 HOI_COMBOS = ("unitree_g1_sharpa_wave", "unitree_g1_dex5", "unitree_h2_sharpa_wave", "unitree_h2_dex5",
@@ -35,12 +35,12 @@ UNSPECIFIED_GROUPS = ("roboparty_rp1", "rp_hand", "engineai_pm01", "engineai_t80
 # --------------------------------------------------------------------------- registry
 
 
-def test_registry_has_the_23_implemented_robots():
-    """12 humanoids, 6 hands and 5 HOI humanoids with hands; their config files exist."""
+def test_registry_has_the_24_implemented_robots():
+    """13 humanoids, 6 hands and 5 HOI humanoids with hands; their config files exist."""
     from extreme_motion_retargeting.tasks.hoi import DECOUPLED_ROBOTS, HOI_ROBOTS
 
     keys = params.implemented(params.ROBOTS)
-    assert len(keys) == 23
+    assert len(keys) == 24
     assert set(keys) == set(HUMANOIDS) | set(HANDS) | set(HOI_COMBOS)
     assert tuple(HOI_ROBOTS) == HOI_COMBOS
     assert set(DECOUPLED_ROBOTS) == {"unitree_g1_sharpa_wave", "roboparty_rp1_rp_hand"}
@@ -128,7 +128,7 @@ FROZEN_CLIS: dict[str, dict[str, set[str] | None]] = {
                          "--humoto-parts", "--set", "--max-frames", "--cores", "--clips-per-process", "--overwrite")),
         "--hand-template": {"auto", "subject", "mean"}},
     "teleop/locomotion.py": {
-        **dict.fromkeys(("--omit-root-pos", "--motion", "--grab", "--lafan1", "--synthetic", "--grab-root",
+        **dict.fromkeys(("--upper-body-only", "--omit-root-pos", "--motion", "--grab", "--lafan1", "--synthetic", "--grab-root",
                          "--body-models", "--ee-pos-weight", "--ee-rot-weight", "--substeps", "--gain", "--fps",
                          "--max-frames", "--self-collision", "--no-self-collision", "--no-floor", "--compare-offline",
                          "--out-dir")),
@@ -155,6 +155,7 @@ FROZEN_CLIS: dict[str, dict[str, set[str] | None]] = {
     "setup/check_env.py": {"--json": None},
     "setup/fetch_assets.py": {"--groups": ALL_GROUPS, "--link-from": None, "--no-download": None, "--force": None,
                               "--check": None},
+    "setup/derive_k2.py": {"--src": None, "--write-config": None},
     "setup/derive_dex5.py": {"--src": None, "--dst": None},
     "setup/derive_rp_hand.py": {"--src": None, "--dst": None},
     "setup/derive_linker_hand.py": {"--models": {"l20", "o6"}},
@@ -230,12 +231,19 @@ def test_every_asset_group_is_pinned(fetch):
             # the pinned file lies in a folder of its own group
             assert any(rel.startswith(dst + "/") for dst in fetch.GROUPS[group].items), (group, rel)
     for key in params.implemented(params.ROBOTS):
-        assert params.ROBOTS[key].asset in fetch.CHECKSUMS, key
+        if key == "kepler_k2":
+            assert params.ROBOTS[key].asset == "kepler_k2_local"
+        else:
+            assert params.ROBOTS[key].asset in fetch.CHECKSUMS, key
 
 
 def test_every_vendor_model_the_configs_name_is_pinned(fetch):
     """Vendor files are pinned; the ``*_emr`` files written by fetch_assets.py and the derive scripts are not."""
     pinned = {rel for pins in fetch.CHECKSUMS.values() for rel in pins}
+    from scripts.setup.derive_k2 import MODEL_SHA256
+
+    assert set(MODEL_SHA256) == {"robots/kepler_k2/k2_28.urdf", "robots/kepler_k2/k2_28.xml"}
+    pinned.update(MODEL_SHA256)
     refs = model_refs()
     assert len(refs) >= 25
     vendor = {rel for rel in refs if "_emr" not in rel}
@@ -244,6 +252,9 @@ def test_every_vendor_model_the_configs_name_is_pinned(fetch):
 
 def test_collision_sets_were_fitted_on_the_pinned_models(fetch):
     pinned = {rel: digest for pins in fetch.CHECKSUMS.values() for rel, digest in pins.items()}
+    from scripts.setup.derive_k2 import MODEL_SHA256
+
+    pinned.update(MODEL_SHA256)
     checked = 0
     for path in sorted((CONFIGS / "robots" / "collision").glob("*.yml")):
         meta = yaml.safe_load(path.read_text(encoding="utf-8")).get("meta", {})

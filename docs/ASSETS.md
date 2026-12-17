@@ -183,3 +183,13 @@ Under `EMR_CACHE_DIR` (default `cache/`, gitignored); delete any of them to rebu
 |---|---|---|
 | `EMR_GRAB_DIR` (default `<data>/raw_datasets/dexterous/grab`) | GRAB subject folders (`s1/...npz`), `tools/object_meshes`, `tools/subject_meshes` | https://grab.is.tue.mpg.de |
 | `EMR_MANO_DIR` (default `<data>/body_models`) | `MANO_RIGHT.pkl` (also found in a `mano/` subfolder) | https://mano.is.tue.mpg.de |
+
+## Kepler K2 (local assets, EMR v0.1.9.2)
+
+See [K2 setup](K2.md) for the user-supplied model and verification. The local
+group `kepler_k2_local` is derived with `scripts/setup/derive_k2.py` and is
+unavailable through `fetch_assets.py`.
+
+The repository provides `robots/kepler_k2.json`, `locomotion/smplx_to_kepler_k2.json`
+and `locomotion/soma_to_kepler_k2.json`. Generate the collision spheres, link pairs,
+capsules and floor points locally under the ignored K2 asset directory.

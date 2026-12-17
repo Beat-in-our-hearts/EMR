@@ -72,7 +72,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     cfg = HumanoidConfig.load(args.robot)
-    default = paths.CONFIG_DIR / "robots" / "collision" / f"{cfg.name}_floor_points.yml"
+    default_dir = (paths.ASSETS_DIR / "robots/kepler_k2" if cfg.name == "kepler_k2" else
+                   paths.CONFIG_DIR / "robots" / "collision")
+    default = default_dir / f"{cfg.name}_floor_points.yml"
     out = paths.resolve_repo_path(args.out or default)
     robot = MjRobotModel(cfg)
     m = robot.model

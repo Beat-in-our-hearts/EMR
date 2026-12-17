@@ -416,6 +416,7 @@ class LocomotionStepResult:
     latency_ms: float
     converged: bool = True
     step_index: int = 0
+    qp_converged: bool = True
 
     @property
     def root_pos(self) -> np.ndarray:

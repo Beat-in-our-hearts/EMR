@@ -147,7 +147,12 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg_path = resolve_humanoid_config(args.robot)
     cfg = HumanoidConfig.load(args.robot)
-    out = paths.resolve_repo_path(args.out or paths.CONFIG_DIR / "robots" / "collision" / f"{cfg.name}.yml")
+    local_fit = cfg.name == "kepler_k2"
+    if local_fit and args.write_config:
+        ap.error("K2 keeps fitted pairs in the local sphere YAML. Omit --write-config.")
+    default = (paths.ASSETS_DIR / "robots/kepler_k2/kepler_k2.yml" if local_fit else
+               paths.CONFIG_DIR / "robots" / "collision" / f"{cfg.name}.yml")
+    out = paths.resolve_repo_path(args.out or default)
     if args.write_config and not out.resolve().is_relative_to(paths.CONFIG_DIR.resolve()):
         # the robot config refers to the YAML as "config:<path relative to the config root>"
         ap.error(f"--write-config needs --out under the package config root ({paths.show_path(paths.CONFIG_DIR)}); "
@@ -224,6 +229,8 @@ def main(argv: list[str] | None = None) -> int:
                     "orientation to within the support error (geometry/sphere_fit.py support_points); the floor CBF "
                     "uses them instead of the foot spheres",
             "links": floor_report}
+    if local_fit:
+        meta["self_collision"]["kept_pairs"] = kept
     data = {
         "meta": meta,
         "collision_spheres": {

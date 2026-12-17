@@ -150,6 +150,7 @@ HAND_KEYPOINT_SPECS: dict[str, HandKeypointSpec] = {
 }
 
 SHIPPED_LOCOMOTION_ROBOTS: tuple[str, ...] = (
+    "kepler_k2",
     "unitree_g1",
     "unitree_h2",
     "tienkung",
@@ -428,8 +429,11 @@ class LocomotionTeleopConfig:
     input_foot_rot_min_cutoff_hz: float | None = 4.0
     input_foot_rot_beta: float = 0.0
     root_z_weight_scale: float = 1.0
+    upper_body_only: bool = False
 
     def __post_init__(self) -> None:
+        if self.upper_body_only and (self.robot != "kepler_k2" or self.mode != "full"):
+            raise ValueError("upper_body_only requires kepler_k2 with mode=full")
         if self.mode not in ("full", "five_point", "four_point"):
             raise ValueError(f"mode must be 'full', 'five_point', or 'four_point', got {self.mode!r}")
         if self.fps <= 0.0 or not math.isfinite(self.fps):

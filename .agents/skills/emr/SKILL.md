@@ -10,11 +10,13 @@ optimization runs on frax (JAX kinematics, QPs solved by ElastiQP) on the CPU in
 
 | Task | Human input | Robots (`--robot`) | Script |
 |---|---|---|---|
-| Locomotion | SOMA or SMPL-X body motion, one `.npz` per clip | `unitree_g1`, `unitree_h2`, `tienkung`, `agibot_x2`, `agibot_a3`, `booster_k1`, `booster_t1`, `roboparty_rp1`, `limx_oli`, `fourier_n1`, `engineai_pm01`, `engineai_t800` | `scripts/retarget/locomotion.py` |
+| Locomotion | SOMA or SMPL-X body motion, one `.npz` per clip | `unitree_g1`, `unitree_h2`, `tienkung`, `agibot_x2`, `agibot_a3`, `booster_k1`, `booster_t1`, `roboparty_rp1`, `limx_oli`, `fourier_n1`, `engineai_pm01`, `engineai_t800`, `kepler_k2` | `scripts/retarget/locomotion.py` |
 | Dexterous | MANO hand + object mesh and poses: GRAB, ARCTIC, OakInk2; one or two hands | `sharpa_wave`, `unitree_dex5`, `wuji_hand2`, `rp_hand`, `linker_hand_l20`, `linker_hand_o6` | `scripts/retarget/dexterous.py` |
 | HOI | SMPL-X body + both MANO hands + object: GRAB, ARCTIC, HUMOTO | `unitree_g1_sharpa_wave`, `unitree_g1_dex5`, `unitree_h2_sharpa_wave`, `unitree_h2_dex5`, `roboparty_rp1_rp_hand` | `scripts/retarget/hoi.py` |
-| Teleop (locomotion) | Causal frame-by-frame `FullBodyFrame`, `FivePointFrame`, or `FourPointFrame` | `unitree_g1`, `unitree_h2`, `tienkung`, `agibot_x2`, `agibot_a3`, `booster_k1`, `booster_t1`, `roboparty_rp1`, `limx_oli`, `fourier_n1`, `engineai_pm01`, `engineai_t800` (`SHIPPED_LOCOMOTION_ROBOTS`) | `scripts/teleop/locomotion.py` |
+| Teleop (locomotion) | Causal frame-by-frame `FullBodyFrame`, `FivePointFrame`, or `FourPointFrame` | `unitree_g1`, `unitree_h2`, `tienkung`, `agibot_x2`, `agibot_a3`, `booster_k1`, `booster_t1`, `roboparty_rp1`, `limx_oli`, `fourier_n1`, `engineai_pm01`, `engineai_t800`, `kepler_k2` (`SHIPPED_LOCOMOTION_ROBOTS`) | `scripts/teleop/locomotion.py` |
 | Teleop (dexterous) | Causal frame-by-frame object-mesh-free 21 keypoints or MANO hand, single-hand or bimanual | `sharpa_wave`, `unitree_dex5`, `linker_hand_l20`, `linker_hand_o6` (`SHIPPED_DEXTEROUS_ROBOTS`) | `scripts/teleop/dexterous.py` |
+
+For `kepler_k2`, follow `docs/K2.md` to derive local assets on EMR v0.1.9.2.
 
 ## How to help
 

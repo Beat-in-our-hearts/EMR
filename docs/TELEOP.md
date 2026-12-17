@@ -8,6 +8,7 @@ Each compiles its fixed-shape `jax.jit` kernels in `warmup()` and does not recom
 
 | Task | `--robot` | DoF | Notes |
 |---|---|---:|---|
+| Locomotion | `kepler_k2` | 28 | Optional fixed-base waist and arms via `--mode full --upper-body-only` |
 | Locomotion | `unitree_g1` | 29 | 6-DoF wrists and ankles |
 | Locomotion | `unitree_h2` | 31 | 7-DoF arms |
 | Locomotion | `tienkung` | 31 | X-Humanoid Tien Kung 3.0 |
@@ -373,3 +374,35 @@ uv run python scripts/teleop/dexterous.py --dataset grab --clip s1/mug_pass_1 --
 Dataset clips (`grab`, `arctic`, `oakink2`) are resampled to `--fps`, 30 by default. Each run writes
 `<out-dir>/<clip>.npz` (`q`, `wrist_pos`, `wrist_quat_wxyz`, `joint_pos`, `fingertip_pos`, `tip_pos_error_m`,
 `pinch_error_m`, `latency_ms`, and `left_*` and `hand_gap_mm` with `--bimanual`) and `<out-dir>/summary.json`.
+
+### K2 upper-body streaming
+
+The optional `upper_body_only=True` in full mode locks base and legs in the QP.
+Use 8 z-up world poses in metres with wxyz quaternions. SOMA names are Hips,
+Chest, LeftArm, LeftForeArm, LeftHand, RightArm, RightForeArm, RightHand.
+SMPL-X uses pelvis, spine3, left_shoulder, left_elbow, left_wrist, right_shoulder,
+right_elbow, right_wrist. Supply increasing timestamps in seconds. Arm segment
+directions are transferred to K2 arm lengths relative to the pelvis. The position
+weight below is a replay setting. The library default is 200.
+
+```python
+from extreme_motion_retargeting.tasks.teleop import FullBodyFrame, LocomotionTeleopRetargeter
+
+rt = LocomotionTeleopRetargeter("kepler_k2", mode="full", human_model="soma",
+                                upper_body_only=True, fps=30, ee_pos_weight=500)
+rt.warmup()
+names = "Hips Chest LeftArm LeftForeArm LeftHand RightArm RightForeArm RightHand".split()
+joint_order = rt.config.robot_config.joint_names[12:]
+
+def update(positions, wxyz, timestamp):
+    frame = FullBodyFrame.from_arrays(names, positions, wxyz, timestamp=timestamp)
+    return rt.step(frame).dof_pos[12:]  # 16 radians, waist then left and right arms
+```
+
+Call `rt.reset()` between streams. The first step estimates the initial configuration.
+These are kinematic references. No hardware communication or transition controller is provided.
+
+```bash
+PYTHONPATH=. .venv/bin/python scripts/teleop/locomotion.py --robot kepler_k2 --upper-body-only --ee-pos-weight 500 --motion data/datasets/locomotion/100style_soma_bench800/Waving_FW.npz --out-dir k2_teleop/demo
+PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 taskset -c 3 .venv/bin/python scripts/teleop/benchmark_k2.py --include-full
+```

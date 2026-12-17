@@ -36,11 +36,13 @@ jobs:
 
       - name: Tests that need no robot models or data
         run: >-
-          uv run pytest -q
+          uv run python -m pytest -q
           tests/test_platform_utils.py
           tests/test_check_env.py
           tests/test_paths.py
           tests/test_package.py
+          tests/test_teleop_k2.py
+          tests/test_robot_kepler_k2.py
           tests/test_v019_contracts.py
           tests/test_scripts_platform.py
           tests/test_array_cache.py

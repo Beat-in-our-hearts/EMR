@@ -437,6 +437,13 @@ class LocomotionRetargeter:
         if sc.zero_pose_clearance:
             zero = CapsuleSelfCollision(*args, **kwargs, margin=0.0)
             q0 = jnp.asarray(model.robot.default_configuration)
+            for name, angle in sc.clearance_pose:
+                if name not in model.joint_names:
+                    raise ValueError(f"clearance_pose unknown joint {name!r}")
+                i = model.joint_names.index(name)
+                if not self.q_min[i] <= angle <= self.q_max[i]:
+                    raise ValueError(f"clearance_pose angle outside limits for {name}")
+                q0 = q0.at[model.robot.nq - len(model.joint_names) + i].set(angle)
             d0 = np.asarray(zero.distances(model.robot.joint_to_world_transforms(q0))[0])
             margin = np.minimum(sc.margin, d0)
         return CapsuleSelfCollision(*args, **kwargs, margin=margin)

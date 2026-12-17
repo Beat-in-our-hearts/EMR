@@ -451,7 +451,11 @@ def main(argv: list[str] | None = None) -> int:
     TWO_RATIO = args.two_ratio
 
     cfg = HumanoidConfig.load(args.robot)
-    out = paths.resolve_repo_path(args.out or paths.CONFIG_DIR / "robots" / "collision" / f"{cfg.name}_capsules.yml")
+    if cfg.name == "kepler_k2" and not cfg.pairs_for(cfg.default_spheres):
+        ap.error("Generate K2 collision spheres first. See docs/K2.md.")
+    default_dir = (paths.ASSETS_DIR / "robots/kepler_k2" if cfg.name == "kepler_k2" else
+                   paths.CONFIG_DIR / "robots" / "collision")
+    out = paths.resolve_repo_path(args.out or default_dir / f"{cfg.name}_capsules.yml")
     robot = MjRobotModel(cfg)
     geoms = list(robot.eval_geoms)
     supplement = [k for k in args.supplement_links.split(",") if k]

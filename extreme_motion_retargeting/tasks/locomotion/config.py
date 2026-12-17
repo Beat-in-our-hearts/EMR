@@ -52,6 +52,8 @@ needs besides the robot model:
     two capsules per link instead of the spheres, the ``max_rows`` closest capsule pairs of the same link pairs
     (closed-form segment distances); ``zero_pose_clearance`` works per capsule pair, ``pairs_per_link`` /
     ``multi_links`` do not apply.
+    Optional ``clearance_pose`` joint angles (rad) replace zero angles only for capsule clearance
+    calibration when resting arms overlap the thighs.
 ``smoothing``
     Zero-phase Gaussian smoothing (s) of the tracked human rotations / positions before the solve
     (offline only).
@@ -213,6 +215,7 @@ class SelfCollisionSpec:
     pairs_per_link: int = 1  # selection "links": closest sphere pairs kept per selected link pair
     multi_links: int | None = None  # ... for this many closest link pairs (None: all selected)
     capsules: str | None = None  # selection "capsules": source of the capsule YAML
+    clearance_pose: tuple[tuple[str, float], ...] = ()  # capsule reference joint angles in radians
 
 
 @dataclass(frozen=True)
@@ -386,6 +389,26 @@ class LocomotionConfig:
         lim = data.get("joint_limits", {})
         damp = data.get("damping", {})
         sc = data.get("self_collision", {})
+        extra_pairs = list(sc.get("extra_pairs", []))
+        if source := sc.get("extra_pairs_from_fit"):
+            import yaml
+
+            from extreme_motion_retargeting.robots.humanoid import resolve_sphere_source
+
+            try:
+                fit = resolve_sphere_source(source)
+            except FileNotFoundError:
+                pass  # Asset-free config inspection. Loading the robot requires the fit.
+            else:
+                meta = yaml.safe_load(fit.read_text(encoding="utf-8"))["meta"]["self_collision"]
+                extra_pairs.extend(meta["dropped_overlap_at_zero_pose"])
+        pose = sc.get("clearance_pose", {})
+        if not isinstance(pose, dict):
+            raise ValueError("clearance_pose must map joint names to radians")
+        if pose and (sc.get("selection") != "capsules" or not sc.get("zero_pose_clearance")):
+            raise ValueError("clearance_pose requires capsules with zero_pose_clearance")
+        if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not np.isfinite(v) for v in pose.values()):
+            raise ValueError("clearance_pose angles must be finite numbers")
         sm = data.get("smoothing", {})
         so = data.get("solver", {})
         cl = data.get("contact_lock", {})
@@ -419,8 +442,10 @@ class LocomotionConfig:
             self_collision=SelfCollisionSpec(max_rows=sc.get("max_rows", 64), gain=float(sc.get("gain", 30.0)),
                                              margin=float(sc.get("margin", 0.0)),
                                              selection=sc.get("selection", "spheres"),
-                                             extra_pairs=tuple((str(a), str(b)) for a, b in sc.get("extra_pairs", [])),
+                                             extra_pairs=tuple((str(a), str(b)) for a, b in extra_pairs),
                                              zero_pose_clearance=bool(sc.get("zero_pose_clearance", False)),
+                                             clearance_pose=tuple((k, float(v)) for k, v in
+                                                                  pose.items()),
                                              penalty=None if sc.get("penalty") is None else float(sc["penalty"]),
                                              pairs_per_link=int(sc.get("pairs_per_link", 1)),
                                              multi_links=None if sc.get("multi_links") is None

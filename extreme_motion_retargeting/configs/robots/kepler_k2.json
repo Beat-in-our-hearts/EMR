@@ -1,0 +1,102 @@
+{
+  "name": "kepler_k2",
+  "description": "K2 with fixed head and fingers",
+  "urdf": "robots/kepler_k2/k2_28.urdf",
+  "mjcf": "robots/kepler_k2/k2_28.xml",
+  "root_link": "base_link",
+  "joint_to_child": {
+    "left_hip_roll": "left_hip_roll",
+    "left_hip_yaw": "left_hip_yaw",
+    "left_hip_pitch": "left_hip_pitch",
+    "left_knee_pitch": "left_knee_pitch",
+    "left_ankle_pitch": "left_ankle_pitch",
+    "left_ankle_roll": "left_ankle_roll",
+    "right_hip_roll": "right_hip_roll",
+    "right_hip_yaw": "right_hip_yaw",
+    "right_hip_pitch": "right_hip_pitch",
+    "right_knee_pitch": "right_knee_pitch",
+    "right_ankle_pitch": "right_ankle_pitch",
+    "right_ankle_roll": "right_ankle_roll",
+    "waist_roll": "waist_roll",
+    "waist_yaw": "waist_yaw",
+    "left_shoulder_pitch": "left_shoulder_pitch",
+    "left_shoulder_roll": "left_shoulder_roll",
+    "left_shoulder_yaw": "left_shoulder_yaw",
+    "left_elbow_pitch": "left_elbow_pitch",
+    "left_elbow_yaw": "left_elbow_yaw",
+    "left_wrist_pitch": "left_wrist_pitch",
+    "left_wrist_yaw": "left_wrist_yaw",
+    "right_shoulder_pitch": "right_shoulder_pitch",
+    "right_shoulder_roll": "right_shoulder_roll",
+    "right_shoulder_yaw": "right_shoulder_yaw",
+    "right_elbow_pitch": "right_elbow_pitch",
+    "right_elbow_yaw": "right_elbow_yaw",
+    "right_wrist_pitch": "right_wrist_pitch",
+    "right_wrist_yaw": "right_wrist_yaw"
+  },
+  "default_base_height": 0.9945,
+  "ankle_height": 0.0795,
+  "end_effectors": {
+    "left_hand": {
+      "parent_joint": "left_wrist_yaw",
+      "offset": [
+        -0.1,
+        0,
+        0
+      ]
+    },
+    "left_foot": {
+      "parent_joint": "left_ankle_roll",
+      "offset": [
+        0.035,
+        0,
+        -0.0795
+      ]
+    },
+    "right_hand": {
+      "parent_joint": "right_wrist_yaw",
+      "offset": [
+        0,
+        -0.1,
+        0
+      ]
+    },
+    "right_foot": {
+      "parent_joint": "right_ankle_roll",
+      "offset": [
+        0.035,
+        0,
+        -0.0795
+      ]
+    }
+  },
+  "evaluation": {
+    "model": "robots/kepler_k2/k2_28.xml",
+    "geometry": "visual_supplement",
+    "foot_geometry": "auto",
+    "keypoints": {
+      "pelvis": "base_link",
+      "torso": "waist_yaw",
+      "l_hip": "left_hip_pitch",
+      "l_knee": "left_knee_pitch",
+      "l_ankle": "left_ankle_roll",
+      "l_shoulder": "left_shoulder_roll",
+      "l_elbow": "left_elbow_pitch",
+      "l_wrist": "left_wrist_yaw",
+      "r_hip": "right_hip_pitch",
+      "r_knee": "right_knee_pitch",
+      "r_ankle": "right_ankle_roll",
+      "r_shoulder": "right_shoulder_roll",
+      "r_elbow": "right_elbow_pitch",
+      "r_wrist": "right_wrist_yaw"
+    },
+    "self_collision_tree_distance": 2
+  },
+  "collision_spheres": {
+    "fitted": {
+      "source": "assets:robots/kepler_k2/kepler_k2.yml",
+      "pairs_from_fit": true
+    }
+  },
+  "default_spheres": "fitted"
+}
