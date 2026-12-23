@@ -100,7 +100,7 @@ with Anchor1WholeBodyTeleop(body, enable_hands=True, async_hands=True) as teleop
 | Task | Supported `--robot` | Modes / Inputs | CLI |
 |---|---|---|---|
 | **Humanoid** | `unitree_g1`, `unitree_h2`, `unitree_r1`, `unitree_r1_air`, `tienkung`, `agibot_x2`, `agibot_a3`, `booster_k1`, `booster_t1`, `roboparty_rp1`, `limx_oli`, `fourier_n1`, `engineai_pm01`, `engineai_t800` | `full` (`FullBodyFrame`), `five_point` (`FivePointFrame`, optional `root_pos=None`), `four_point` (`FourPointFrame`, hands+feet only), `anchor5` (`Anchor5Frame`) | `scripts/teleop/locomotion.py` |
-| **Hand** | `sharpa_wave`, `unitree_dex5`, `linker_hand_l20`, `linker_hand_o6`, `brainco_revo2`, `rp_hand` (`wuji_hand2` is offline-only) | 21 keypoints (`input_mode="keypoints"`) or MANO (`input_mode="mano"`), `--bimanual` | `scripts/teleop/dexterous.py` |
+| **Hand** | `sharpa_wave`, `unitree_dex5`, `linker_hand_l20`, `linker_hand_o6`, `brainco_revo2`, `brainco_revo3`, `rp_hand` (`wuji_hand2` is offline-only) | 21 keypoints (`input_mode="keypoints"`) or MANO (`input_mode="mano"`), `--bimanual` | `scripts/teleop/dexterous.py` |
 
 ### Noisy-tracker filter presets (opt-in)
 
@@ -141,6 +141,7 @@ hstep = hand.step_bimanual(right_frame, left_frame, dt=1 / 60)
 - **Four-point mode**: assumes an upright pelvis prior; deep crouches/prone poses are outside its kinematic scope.
 - **Crossed arms (G1)**: self-collision capsules stop hands ~165 mm short; torso/shoulder capsules slightly under-fit meshes.
 - **Bimanual left-hand mirror (`rp_hand`, `brainco_revo2`)**: left hand solves via mirrored right-hand kernel (vendor CAD asymmetry up to 2.8 mm / 1.4 mm); leave extra `bimanual_clearance_mm` near tight contacts.
+- **Bimanual left-hand mirror (`brainco_revo3`)**: The mirrored right-hand solver matches all 21 keypoint positions in the vendor left-hand URDF with the same joint angles.
 - **Module layout**: `src/emr/tasks/teleop/anchor1/{common,calibration,protocol,archive,runtime,sim}.py`; all config fields and defaults live in `src/emr/tasks/teleop/config.py` and `--help`.
 
 </details>

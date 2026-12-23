@@ -108,6 +108,26 @@ def _build_keypoint_maps() -> dict[str, KeypointMap]:
             ),
             ("right_index_proximal_link", "right_middle_proximal_link"),
         ),
+        "brainco_revo3": KeypointMap(
+            (
+                "right_hand_base_link",
+                "right_thumb_MCP_link",
+                "right_thumb_PIP_link",
+                "right_thumb_DIP_link",
+                "right_thumb_tip_Link",
+            )
+            + tuple(
+                s
+                for f in ("index", "middle", "ring", "little")
+                for s in (f"right_{f}_MCP_link", f"right_{f}_PIP_link", f"right_{f}_DIP_link", f"right_{f}_tip_Link")
+            ),
+            ("right_index_MCP_link", "right_middle_MCP_link"),
+            (
+                "right_thumb_CMP_link",
+                "right_thumb_CMR_link",
+                *(f"right_{f}_MPR_link" for f in ("index", "middle", "ring", "little")),
+            ),
+        ),
     }
 
 

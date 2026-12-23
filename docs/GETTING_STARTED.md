@@ -39,7 +39,7 @@ smoothed = engine.smooth(result)   # optional
 
 ---
 
-## 2. Dexterous manipulation (MANO + Object -> 7 robot hands)
+## 2. Dexterous manipulation (MANO + Object -> 8 robot hands)
 
 ```bash
 # GRAB (Hand mesh + Object mesh, default contact_surface)
@@ -55,7 +55,7 @@ uv run python scripts/eval/compare_dexterous_runs.py --run "emr=grab_to_robot_ha
 uv run python scripts/visualize/dexterous.py --run-dir grab_to_robot_hand/grab_runs --methods contact_surface
 ```
 
-- **Robots (`--robot`)**: `sharpa_wave` (default), `unitree_dex5`, `wuji_hand2`, `rp_hand`, `linker_hand_l20`, `linker_hand_o6`, `brainco_revo2`.
+- **Robots (`--robot`)**: `sharpa_wave` (default), `unitree_dex5`, `wuji_hand2`, `rp_hand`, `linker_hand_l20`, `linker_hand_o6`, `brainco_revo2`, `brainco_revo3`.
 - **Methods (`--methods`)**: `contact_surface` (Hand + Object mesh, <= 1 mm band), `contact_surface_strict` (0 mm band), `interaction_mesh` (21 keypoints + Object mesh), `contact_frax` (Hand mesh only).
 - **Tips**: give each setting its own `--tag`; add `--fast-prep --order object` to reuse per-object SDF prep across clips in one process.
 

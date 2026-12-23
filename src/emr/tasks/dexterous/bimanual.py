@@ -19,6 +19,7 @@ ROBOT_LOCAL_MIRROR: dict[str, np.ndarray] = {
         "linker_hand_l20",
         "linker_hand_o6",
         "brainco_revo2",
+        "brainco_revo3",
     )
 }
 LEFT_NEGATED_JOINTS: dict[str, tuple[str, ...]] = {

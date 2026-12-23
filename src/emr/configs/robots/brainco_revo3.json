@@ -1,0 +1,191 @@
+{
+ "name": "brainco_revo3",
+ "description": "BrainCo Revo3 right hand, 21 independent DoF. The MANO semantic regions use the MCP/PIP/DIP links; MPR and thumb CMP are retained as abduction joints, while all remaining joints are solved by EMR frax and regularized by its existing objective.",
+ "urdf": "robots/brainco_revo3/urdf/revo3_right.urdf",
+ "side": "right",
+ "palm_link": "right_hand_base_link",
+ "flexion_sign": 1.0,
+ "fingers": {
+  "thumb": {
+   "segment_links": {
+    "proximal": "right_thumb_MCP_link",
+    "middle": "right_thumb_PIP_link",
+    "distal": "right_thumb_DIP_link"
+   },
+   "tip_frame": "right_thumb_tip_Link",
+   "joints": [
+    "right_thumb_CMP_joint",
+    "right_thumb_CMR_joint",
+    "right_thumb_MCP_joint",
+    "right_thumb_PIP_joint",
+    "right_thumb_DIP_joint"
+   ],
+   "flexion_joints": [
+    "right_thumb_MCP_joint",
+    "right_thumb_PIP_joint",
+    "right_thumb_DIP_joint"
+   ],
+   "abduction_joints": [
+    "right_thumb_CMP_joint"
+   ]
+  },
+  "index": {
+   "segment_links": {
+    "proximal": "right_index_MCP_link",
+    "middle": "right_index_PIP_link",
+    "distal": "right_index_DIP_link"
+   },
+   "tip_frame": "right_index_tip_Link",
+   "joints": [
+    "right_index_MPR_joint",
+    "right_index_MCP_joint",
+    "right_index_PIP_joint",
+    "right_index_DIP_joint"
+   ],
+   "flexion_joints": [
+    "right_index_MCP_joint",
+    "right_index_PIP_joint",
+    "right_index_DIP_joint"
+   ],
+   "abduction_joints": [
+    "right_index_MPR_joint"
+   ]
+  },
+  "middle": {
+   "segment_links": {
+    "proximal": "right_middle_MCP_link",
+    "middle": "right_middle_PIP_link",
+    "distal": "right_middle_DIP_link"
+   },
+   "tip_frame": "right_middle_tip_Link",
+   "joints": [
+    "right_middle_MPR_joint",
+    "right_middle_MCP_joint",
+    "right_middle_PIP_joint",
+    "right_middle_DIP_joint"
+   ],
+   "flexion_joints": [
+    "right_middle_MCP_joint",
+    "right_middle_PIP_joint",
+    "right_middle_DIP_joint"
+   ],
+   "abduction_joints": [
+    "right_middle_MPR_joint"
+   ]
+  },
+  "ring": {
+   "segment_links": {
+    "proximal": "right_ring_MCP_link",
+    "middle": "right_ring_PIP_link",
+    "distal": "right_ring_DIP_link"
+   },
+   "tip_frame": "right_ring_tip_Link",
+   "joints": [
+    "right_ring_MPR_joint",
+    "right_ring_MCP_joint",
+    "right_ring_PIP_joint",
+    "right_ring_DIP_joint"
+   ],
+   "flexion_joints": [
+    "right_ring_MCP_joint",
+    "right_ring_PIP_joint",
+    "right_ring_DIP_joint"
+   ],
+   "abduction_joints": [
+    "right_ring_MPR_joint"
+   ]
+  },
+  "pinky": {
+   "segment_links": {
+    "proximal": "right_little_MCP_link",
+    "middle": "right_little_PIP_link",
+    "distal": "right_little_DIP_link"
+   },
+   "tip_frame": "right_little_tip_Link",
+   "joints": [
+    "right_little_MPR_joint",
+    "right_little_MCP_joint",
+    "right_little_PIP_joint",
+    "right_little_DIP_joint"
+   ],
+   "flexion_joints": [
+    "right_little_MCP_joint",
+    "right_little_PIP_joint",
+    "right_little_DIP_joint"
+   ],
+   "abduction_joints": [
+    "right_little_MPR_joint"
+   ]
+  }
+ },
+ "semantic_map": {
+  "thumb_proximal": "right_thumb_MCP_link",
+  "thumb_middle": "right_thumb_PIP_link",
+  "thumb_distal": "right_thumb_DIP_link",
+  "index_proximal": "right_index_MCP_link",
+  "index_middle": "right_index_PIP_link",
+  "index_distal": "right_index_DIP_link",
+  "middle_proximal": "right_middle_MCP_link",
+  "middle_middle": "right_middle_PIP_link",
+  "middle_distal": "right_middle_DIP_link",
+  "ring_proximal": "right_ring_MCP_link",
+  "ring_middle": "right_ring_PIP_link",
+  "ring_distal": "right_ring_DIP_link",
+  "pinky_proximal": "right_little_MCP_link",
+  "pinky_middle": "right_little_PIP_link",
+  "pinky_distal": "right_little_DIP_link",
+  "palm": "right_hand_base_link",
+  "upper_palm": "right_hand_base_link",
+  "pinky_base": "right_hand_base_link"
+ },
+ "palm_group_links": [
+  "right_hand_base_link"
+ ],
+ "palm_keypoint_links": {
+  "hand_centre": "right_hand_base_link",
+  "index_knuckle": "right_index_MCP_link",
+  "middle_knuckle": "right_middle_MCP_link",
+  "pinky_knuckle": "right_little_MCP_link"
+ },
+ "capsule_segments": [
+  "proximal",
+  "middle",
+  "distal"
+ ],
+ "palm_test_segments": [
+  "middle",
+  "distal"
+ ],
+ "palm_hull_max_planes": 512,
+ "notes": [
+  "Source assets are fetched from BrainCoTech/brainco-description at the pinned commit in scripts/setup/fetch_assets.py (Apache-2.0). The URDF keeps the vendor collision meshes and tactile/rubber links.",
+  "The four long fingers use MPR for abduction and MCP/PIP/DIP for flexion. The thumb uses CMP for abduction and MCP/PIP/DIP for flexion. The Eq. 8 map initializes all five thumb joints, including CMR."
+ ],
+ "pad_geometry": {
+  "right_thumb_DIP_link": [
+   "right_thumb_DIP_link",
+   "right_thumb_DIP_rubber_link"
+  ],
+  "right_index_DIP_link": [
+   "right_index_DIP_link",
+   "right_index_DIP_rubber_link"
+  ],
+  "right_middle_DIP_link": [
+   "right_middle_DIP_link",
+   "right_middle_DIP_rubber_link"
+  ],
+  "right_ring_DIP_link": [
+   "right_ring_DIP_link",
+   "right_ring_DIP_rubber_link"
+  ],
+  "right_little_DIP_link": [
+   "right_little_DIP_link",
+   "right_little_DIP_rubber_link"
+  ],
+  "right_hand_base_link": [
+   "right_hand_base_link",
+   "right_palm_touch_link",
+   "right_palm_rubber_link"
+  ]
+ }
+}
