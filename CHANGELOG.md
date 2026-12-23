@@ -2,6 +2,18 @@
 
 All notable changes to EMR are documented in this file.
 
+## [0.2.10] - 2026-12-23
+
+**BrainCo Revo3 dexterous hand support, and an explicit error for unsupported `local_offset` in locomotion configs.**
+
+### Added
+
+- **BrainCo Revo3 (`brainco_revo3`, 21 DoF)**: offline dexterous retargeting and single-hand / bimanual streaming teleoperation (#11, by @we-worker).
+
+### Fixed
+
+- **Locomotion configs with a `local_offset` (`src/emr/tasks/locomotion/config.py`, #10)**: a nonzero (or malformed) `frames[].local_offset` now raises a `ValueError` that names the link. It was silently dropped before; offline locomotion tracks link origins and does not support link-local offsets.
+
 ## [0.2.9] - 2026-12-22
 
 **Experimental standalone MANO hand-object penetration removal (`emr.tasks.mano_opt`, 266–679 FPS on 1 core) and exact boolean penetration-volume metric.**

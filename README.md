@@ -32,6 +32,7 @@
 
 ## News
 
+- **2026-12-23**: v0.2.10: BrainCo Revo3 hand (offline + teleop), contributed by [@we-worker](https://github.com/we-worker).
 - **2026-12-22**: v0.2.9: experimental MANO hand-object optimization (266–679 FPS on 1 core).
 - **2026-12-21**: v0.2.8: HumanML3D loader, 1.2–1.5x faster parkour polish, bug fixes & codebase cleanup.
 - **2026-12-19**: v0.2.7: auto-resume saves, HOI/HUMOTO locomotion prep & parkour export.

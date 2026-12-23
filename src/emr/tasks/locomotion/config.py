@@ -8,7 +8,8 @@ needs besides the robot model:
     the rotation comes from another joint, e.g. the ankle position with the toe orientation),
     position / rotation weights, how its target position is scaled (``position``, below) and a
     rotation offset ``rot_offset_wxyz``: the target link rotation is ``R_human @ R_offset``.
-    Exactly one frame tracks the robot's root link.
+    Exactly one frame tracks the robot's root link. The tracked point is the link's origin: a nonzero
+    ``local_offset`` raises (only streaming teleop tracks offset points, from the robot's ``end_effectors``).
 ``scaling``
     One uniform scale ``s`` per subject: the robot's leg plus upper-body chain length over the
     human's rest-pose leg plus upper-body length (``leg`` / ``upper`` chains of robot links and human
@@ -365,6 +366,13 @@ class LocomotionConfig:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], path: str | None = None) -> LocomotionConfig:
+        for f in data["frames"]:
+            off = f.get("local_offset", (0, 0, 0))
+            if np.shape(off) != (3,) or any(x != 0 for x in off):
+                raise ValueError(
+                    f"frame {f['robot']}: local_offset {off} is not supported in locomotion configs (the solver tracks "
+                    "the link's origin); remove it or set it to [0, 0, 0]"
+                )
         frames = tuple(
             FrameSpec(
                 f["robot"],

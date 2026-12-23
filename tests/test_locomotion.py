@@ -63,6 +63,9 @@ def test_registered_config_parses():
         (lambda d: d["frames"][1].update(position="sideways"), "position"),
         (lambda d: d["frames"][1].update(rot_offset_wxyz=[1, 1, 0, 0]), "unit"),
         (lambda d: d["frames"].append(dict(d["frames"][2])), "twice"),
+        (lambda d: d["frames"][-1].update(local_offset=[0.01, 0.0, 0.0]), "local_offset"),
+        (lambda d: d["frames"][-1].update(local_offset=[0.0, float("nan"), 0.0]), "local_offset"),
+        (lambda d: d["frames"][-1].update(local_offset=[0.0, 0.0]), "local_offset"),
         (lambda d: d["scaling"].pop("leg"), "chains"),
         (lambda d: d["scaling"].pop("robot_hip_center"), "robot_hip_center"),
         (lambda d: d["arm_frames"].update(enabled=False), "arm_frames"),
@@ -74,6 +77,13 @@ def test_invalid_configs_raise(change, match):
     change(data)
     with pytest.raises(ValueError, match=match):
         LocomotionConfig.from_dict(data)
+
+
+def test_zero_local_offset_is_accepted():
+    data = json.loads(CONFIG.read_text(encoding="utf-8"))
+    plain = LocomotionConfig.from_dict(data)
+    data["frames"][-1]["local_offset"] = [0, 0, 0]
+    assert LocomotionConfig.from_dict(data) == plain
 
 
 @pytest.fixture(scope="module")
