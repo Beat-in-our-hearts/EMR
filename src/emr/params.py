@@ -60,7 +60,16 @@ class TaskEntry:
             raise KeyError(f"no {self.module.rsplit('.', 1)[-1]} config for {human} -> {robot}") from None
 
 
-_HANDS = ("sharpa_wave", "unitree_dex5", "wuji_hand2", "rp_hand", "linker_hand_l20", "linker_hand_o6", "brainco_revo2")
+_HANDS = (
+    "sharpa_wave",
+    "unitree_dex5",
+    "wuji_hand2",
+    "rp_hand",
+    "linker_hand_l20",
+    "linker_hand_o6",
+    "brainco_revo2",
+    "brainco_revo3",
+)
 _HUMANOIDS = (
     "unitree_g1",
     "unitree_h2",
@@ -138,6 +147,14 @@ ROBOTS: dict[str, RobotEntry] = {
         "brainco_revo2",
         "BrainCo Revo2 right hand, 6 actuated DoF + 5 linear mimic joints, tactile fingertip pads "
         "(scripts/setup/derive_revo2.py)",
+    ),
+    "brainco_revo3": RobotEntry(
+        "hand",
+        "implemented",
+        "robots/brainco_revo3/urdf/revo3_right.urdf",
+        "robots/brainco_revo3.json",
+        "brainco_revo3",
+        "BrainCo Revo3 right hand, 21 independent DoF (imported Revo3 URDF and collision meshes)",
     ),
     "unitree_g1": RobotEntry(
         "humanoid",
@@ -345,6 +362,7 @@ TASKS: dict[str, TaskEntry] = {
 }
 DATASET_MANIFESTS: dict[str, str] = {"grab": "datasets/grab_manifest.json"}
 THUMB_MAPS: dict[tuple[str, str], str] = {("mano", h): f"dexterous/thumb_maps/{h}_grab_s1.json" for h in _HANDS}
+THUMB_MAPS["mano", "brainco_revo3"] = "dexterous/thumb_maps/brainco_revo3_synthetic.json"
 
 
 def robot(name: str) -> RobotEntry:

@@ -146,6 +146,26 @@ HAND_KEYPOINT_SPECS: dict[str, HandKeypointSpec] = {
         ),
         ("right_index_proximal_link", "right_middle_proximal_link"),
     ),
+    "brainco_revo3": HandKeypointSpec(
+        (
+            "right_hand_base_link",
+            "right_thumb_MCP_link",
+            "right_thumb_PIP_link",
+            "right_thumb_DIP_link",
+            "right_thumb_tip_Link",
+            *(
+                lk
+                for f in ("index", "middle", "ring", "little")
+                for lk in (f"right_{f}_MCP_link", f"right_{f}_PIP_link", f"right_{f}_DIP_link", f"right_{f}_tip_Link")
+            ),
+        ),
+        ("right_index_MCP_link", "right_middle_MCP_link"),
+        (
+            "right_thumb_CMP_link",
+            "right_thumb_CMR_link",
+            *(f"right_{f}_MPR_link" for f in ("index", "middle", "ring", "little")),
+        ),
+    ),
 }
 SHIPPED_LOCOMOTION_ROBOTS: tuple[str, ...] = (
     "unitree_g1",
@@ -174,6 +194,7 @@ SHIPPED_DEXTEROUS_ROBOTS: tuple[str, ...] = (
     "linker_hand_l20",
     "linker_hand_o6",
     "brainco_revo2",
+    "brainco_revo3",
     "rp_hand",
 )
 _ROLE_JOINTS: tuple[tuple[FrameRole, frozenset[str]], ...] = (
@@ -672,6 +693,9 @@ class DexterousTeleopConfig:
         )
         if rcfg.name not in HAND_KEYPOINT_SPECS:
             raise KeyError(f"no 21-keypoint map registered for hand {rcfg.name!r}")
+        if rcfg.name == "brainco_revo3":
+            # Keep the wrist aligned with the palm as the fingers recover from large tracking jumps.
+            kwargs.setdefault("wrist_rot_weight", 1500.0)
         obj = tcfg.objective
         return cls(
             rcfg.name,

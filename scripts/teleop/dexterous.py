@@ -44,6 +44,7 @@ SHIPPED_DEXTEROUS_ROBOTS: tuple[str, ...] = (
     "linker_hand_l20",
     "linker_hand_o6",
     "brainco_revo2",
+    "brainco_revo3",
     "rp_hand",
 )
 

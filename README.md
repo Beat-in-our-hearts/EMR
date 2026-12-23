@@ -24,9 +24,9 @@
 **EMR** is a CPU-only kinematic motion retargeting toolkit for Linux, macOS (Apple Silicon), and Windows:
 
 - **Locomotion**: human body motion to 14 humanoids (SOMA / SMPL-X).
-- **Dexterous manipulation**: human hand-object interaction to 7 robot hands (MANO).
+- **Dexterous manipulation**: human hand-object interaction to 8 robot hands (MANO).
 - **Whole-body HOI**: whole-body + hands + object retargeting to 5 humanoid-hand pairs.
-- **Real-time streaming teleoperation**: causal frame-by-frame retargeting for 14 humanoids and 6 robot hands.
+- **Real-time streaming teleoperation**: causal frame-by-frame retargeting for 14 humanoids and 7 robot hands.
 - **Parkour (experimental)**: terrain-aware parkour for Unitree G1 and RoboParty RP1 ([docs/PARKOUR.md](docs/PARKOUR.md)).
 - **MANO hand-object optimization (experimental)**: fast penetration removal for GRAB / ARCTIC / OakInk2 or custom MANO clips without a robot (266–679 FPS on 1 core).
 
@@ -70,7 +70,7 @@
 |---|---|
 | Human models | SOMA (default for locomotion), SMPL-X with hands, MANO, PARC (parkour, experimental) |
 | Humanoids (offline + teleop) | Unitree G1 / H2 / R1 / R1 Air, Tien Kung 3.0, AgiBot X2 Ultra / A3, Booster K1 / T1, RoboParty RP1, LimX Oli, Fourier N1, EngineAI PM01 Edu / T800 |
-| Robot hands | SHARPA Wave, Unitree Dex5-1, Wuji Hand 2.2 (offline only), RoboParty RP Hand, Linker Hand L20 / O6, BrainCo Revo2 |
+| Robot hands | SHARPA Wave, Unitree Dex5-1, Wuji Hand 2.2 (offline only), RoboParty RP Hand, Linker Hand L20 / O6, BrainCo Revo2 / Revo3 |
 | Whole-body HOI | G1 or H2 with SHARPA Wave / Dex5-1, RoboParty RP1 with RP Hand |
 | Parkour (experimental) | Unitree G1, RoboParty RP1 |
 | MANO clean-up (experimental) | GRAB, ARCTIC, OakInk2, or custom MANO `.npz` + object mesh (no robot) |
@@ -85,7 +85,7 @@ uv run python scripts/setup/check_env.py             # verify environment and OS
 uv run python scripts/setup/fetch_assets.py --check  # download & SHA-256 verify robot models into assets/
 ```
 
-For Dex5-1, RP Hand, Linker Hand L20/O6, or BrainCo Revo2, run the matching `scripts/setup/derive_*.py` script once. Full OS, optional extra, and dataset instructions: [docs/INSTALL.md](docs/INSTALL.md).
+For Dex5-1, RP Hand, Linker Hand L20/O6, or BrainCo Revo2, run the matching `scripts/setup/derive_*.py` script once. BrainCo Revo3 uses its pinned vendor URDF directly. Full OS, optional extra, and dataset instructions: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Quick start
 

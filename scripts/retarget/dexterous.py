@@ -60,6 +60,7 @@ ROBOT_TITLES = {
     "linker_hand_l20": "Linker Hand L20",
     "linker_hand_o6": "Linker Hand O6",
     "brainco_revo2": "BrainCo Revo2",
+    "brainco_revo3": "BrainCo Revo3",
 }
 DEFAULT_MANIFEST = CONFIG_DIR / "datasets" / "grab_manifest.json"
 ARCTIC_MANIFEST, OAKINK2_MANIFEST = (

@@ -136,6 +136,12 @@ GROUPS: dict[str, Group] = {
         "Apache-2.0",
         {"robots/brainco_revo2": "."},
     ),
+    "brainco_revo3": Group(
+        "https://github.com/BrainCoTech/brainco-description",
+        "e85cf1f7bb593551fca5152f4241b59edcda6b59",
+        "Apache-2.0",
+        {"robots/brainco_revo3": "revo3_system"},
+    ),
 }
 RP_HAND_ARCHIVE_URL = (
     "https://github.com/Roboparty/rp_dexhand/releases/download/resources-2026.10.05/DH116S_URDF_MJCF_Files_2026_4_9.7z"
@@ -231,6 +237,14 @@ CHECKSUMS: dict[str, dict[str, str]] = {
         ),
         "robots/brainco_revo2/urdf/revo2_left_hand.urdf": (
             "5006eec3e3699ec615af095e6a65acdd6b5e622d41c4fb270cdf33e4377bcadc"
+        ),
+    },
+    "brainco_revo3": {
+        "robots/brainco_revo3/urdf/revo3_right.urdf": (
+            "a38503019903169c8961b0252e1941abe5ef911a022252c681e5c9541df1fd9b"
+        ),
+        "robots/brainco_revo3/urdf/revo3_left.urdf": (
+            "a07e440bebed23ecd67a1c0e2bd171d6b9bff1cd02925bfc38605e448cd34305"
         ),
     },
 }
@@ -508,6 +522,13 @@ SPARSE: dict[str, Sparse] = {
     ),
     "linker_hand_o6": Sparse(
         "/LICENSE", derive=lambda _: "Derive robots/linker_hand_o6_emr with scripts/setup/derive_linker_hand.py.\n"
+    ),
+    "brainco_revo3": Sparse(
+        "LICENSE",
+        derive=lambda _: (
+            "EMR uses urdf/revo3_right.urdf and the matching left-hand URDF from the upstream revo3_system folder; "
+            "collision and tactile meshes remain vendor-provided.\n"
+        ),
     ),
 }
 
