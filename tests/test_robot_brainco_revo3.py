@@ -66,4 +66,6 @@ def test_registry_and_task_config_use_emr_defaults():
     assert cfg.robot == NAME and cfg.objective.init_thumb_map == path.relative_to(REPO_ROOT).as_posix()
     thumb_map = ThumbAffineMap.load(path)
     assert thumb_map.meta["robot"] == NAME
+    assert thumb_map.meta["source"] == "grab" and thumb_map.meta["subjects"] == ["s1"]
+    assert thumb_map.meta["hand_template"] == "subject"
     assert thumb_map.joint_names == [f"right_thumb_{j}_joint" for j in ("CMP", "CMR", "MCP", "PIP", "DIP")]

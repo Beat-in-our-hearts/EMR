@@ -362,7 +362,6 @@ TASKS: dict[str, TaskEntry] = {
 }
 DATASET_MANIFESTS: dict[str, str] = {"grab": "datasets/grab_manifest.json"}
 THUMB_MAPS: dict[tuple[str, str], str] = {("mano", h): f"dexterous/thumb_maps/{h}_grab_s1.json" for h in _HANDS}
-THUMB_MAPS["mano", "brainco_revo3"] = "dexterous/thumb_maps/brainco_revo3_synthetic.json"
 
 
 def robot(name: str) -> RobotEntry:

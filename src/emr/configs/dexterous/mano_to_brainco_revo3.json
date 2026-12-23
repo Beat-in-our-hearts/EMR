@@ -2,7 +2,7 @@
  "human": "mano",
  "robot": "brainco_revo3",
  "task": "dexterous",
- "description": "MANO right hand -> BrainCo Revo3 (21 independent joints). Uses the BrainCo Revo2 frax presets and an Eq. 8 thumb map fitted to the five Revo3 thumb joints on EMR synthetic grasps and thumb sweeps.",
+ "description": "MANO right hand -> BrainCo Revo3 (21 independent joints). Uses the BrainCo Revo2 frax presets and an Eq. 8 thumb map fitted to the five Revo3 thumb joints on the same GRAB s1 training clips.",
  "objective": {
   "w_c": 40.0,
   "lam": 2.0,
@@ -39,7 +39,7 @@
   "pseudo_min_inradius_mm": 3.0
  },
  "initializer": {
-  "thumb_map": "dexterous/thumb_maps/brainco_revo3_synthetic.json"
+  "thumb_map": "dexterous/thumb_maps/brainco_revo3_grab_s1.json"
  },
  "frax": {
   "default_variant": "fast",
